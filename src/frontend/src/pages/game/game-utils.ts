@@ -1,16 +1,15 @@
 import { Box, type LucideIcon, Sparkles, Trophy } from "lucide-react";
 
-/* Terminal tokens (index.css --term-*), same as the rest of the app */
-export const ink = "text-[color:var(--term-ink)]";
-export const inkMid = "text-[color:var(--term-ink-mid)]";
-export const inkFaint = "text-[color:var(--term-ink-faint)]";
-export const gold = "text-[color:var(--term-gold)]";
-export const panel =
-  "rounded-xl border border-[color:var(--term-border)] bg-[var(--term-card)] backdrop-blur-[2px]";
-export const panelHeader =
-  "flex items-center justify-between gap-3 border-b border-[color:var(--term-border)] bg-[var(--term-header)] px-4 py-3 sm:px-5";
-export const eyebrow =
-  "font-mono text-[11px] font-semibold uppercase tracking-[0.18em]";
+/* Terminal tokens: defined in lib/term-ui.ts, re-exported so the game files keep their imports */
+export {
+  ink,
+  inkMid,
+  inkFaint,
+  gold,
+  panel,
+  panelHeader,
+  eyebrow,
+} from "@/lib/term-ui";
 
 /** Set to an image path (e.g. "/assets/images/diamond.png") once the diamond artwork is added. */
 export const DIAMOND_IMG: string | null = "/assets/images/diamond.png";
@@ -122,12 +121,7 @@ export function fmtCountdown(endsAtNs: bigint): string {
   return `${m}m`;
 }
 
-export function fmtDate(ns: bigint): string {
-  return new Date(Number(ns / 1_000_000n)).toLocaleString("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
+export { fmtDate } from "@/lib/common-format";
 
 export const STAKE_LABELS = ["Min", "Mid", "Max"];
 
@@ -236,9 +230,7 @@ export const AUTHORIZE_GOLDAO = 100_000;
 /** The authorization expires on its own after this time, used or not. */
 export const AUTHORIZE_DAYS = 7;
 
-export function shortPrincipal(p: string): string {
-  return p.length > 14 ? `${p.slice(0, 5)}…${p.slice(-5)}` : p;
-}
+export { shortPrincipal } from "@/lib/common-format";
 
 /* Mine tokens (cosmetic: which token a safe pick reveals) */
 
