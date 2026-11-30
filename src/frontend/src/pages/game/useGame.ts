@@ -1,5 +1,6 @@
 import type { Dashboard, ExcavationView, RankingSort } from "@/backend";
 import { useAuth } from "@/context/AuthContext";
+import { explainError } from "@/lib/errors";
 import type { Principal } from "@icp-sdk/core/principal";
 import {
   keepPreviousData,
@@ -291,12 +292,5 @@ const TECHNICAL_ERRORS: [RegExp, string][] = [
 ];
 
 export function errorMessage(e: unknown): string {
-  if (e instanceof Error) {
-    // Agent errors carry the reject text deep inside the message.
-    const m = e.message.match(/Reject text: (.*)/);
-    const text = m ? m[1] : e.message;
-    const known = TECHNICAL_ERRORS.find(([re]) => re.test(text));
-    return known ? known[1] : text;
-  }
-  return "Something went wrong. Try again.";
+  return explainError(e, TECHNICAL_ERRORS);
 }
