@@ -3,6 +3,7 @@ import Nat8 "mo:core/Nat8";
 import Nat64 "mo:core/Nat64";
 import Int "mo:core/Int";
 import Principal "mo:core/Principal";
+import Admins "admins";
 
 module {
   public let E8S : Nat = 100_000_000;
@@ -102,12 +103,6 @@ module {
   public let LOAD_MAX : Nat = 50_000;
   public let CREDIT_CAP : Nat = 20_000_000_000_000;
 
-  // Principals that are always admin. Paste Internet Identity principals here before deploying.
-  public let BOOTSTRAP_ADMINS : [Text] = [
-  "o4k5k-q4hdh-hmf4x-qnqbw-m53ao-c4u6t-6vyft-ejkie-iepjy-ziitc-3ae",
-  "nxdvu-ipwv3-xgadl-ws3fw-ply6m-vf5st-nd5mq-4hv5c-nzvgc-o6swr-oae",
-  ];
-
   // The bank admin of each deployment. The production canister has its own bank admin, listed
   // here by canister id. Every other canister (the test canister changes with each deployment)
   // uses TEST_BANK. The bank admin is the only account that can delete the game data. The funds
@@ -174,12 +169,9 @@ module {
     if (code == HALT_LEDGER) "ledger failures" else if (code == HALT_MANUAL) "paused by admin" else if (code == HALT_BANK) "unexplained bank withdrawal" else if (code == HALT_FUND) "fund drop" else if (code == HALT_FEE) "ledger fee changed" else if (code == HALT_EVAC) "game being closed" else if (code == HALT_REVIEW) "tournament review failed" else "unknown";
   };
 
+  // The admin list lives in lib/admins.mo. This stays as the single entry point for the game.
   public func isBootstrapAdmin(p : Principal) : Bool {
-    let t = Principal.toText(p);
-    for (a in BOOTSTRAP_ADMINS.values()) {
-      if (a == t) return true;
-    };
-    false;
+    Admins.isBootstrapAdmin(p);
   };
 
   public func sub(a : Nat, b : Nat) : Nat {
