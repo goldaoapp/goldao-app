@@ -16,6 +16,8 @@ import TreasuryMixin "mixins/treasury-api";
 import GameTypes "types/game";
 import GameMixin "mixins/game-api";
 import TestFaucetMixin "mixins/test-faucet-api";
+import DefiTypes "types/defi";
+import DefiMixin "mixins/defi-api";
 
 actor {
   let accessControlState : AccessControl.AccessControlState;
@@ -33,6 +35,11 @@ actor {
 
   // Test faucet (GOLDAO TEST only). Remove together with its files before the real GOLDAO.
   include TestFaucetMixin(gameState);
+
+  // DeFi desk (GOLDAO / ICP offers with escrow). Independent from the game.
+  let defiState : DefiTypes.DefiState;
+
+  include DefiMixin(defiState);
 
   // ── OQL (Data Intelligence) ────────────────────────────────────────────
   include Expose({
