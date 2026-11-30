@@ -1,0 +1,143 @@
+import Map "mo:core/Map";
+
+module {
+  public type Asset = { #goldao; #icp };
+
+  // What the maker sells. The other asset is what the maker asks for.
+  public type Side = { #sellGoldao; #sellIcp };
+
+  // The four ledger calls of an offer.
+  public type Leg = { #deposit; #ask; #payout; #refund };
+
+  // The status carries its own data, so a state without its data cannot exist.
+  // A stamp is the created_at_time of the leg in progress. It is fixed before the first attempt
+  // and reused by every retry, so the ledger recognizes a repeated call.
+  public type Status = {
+    #Creating : { stamp : Nat64 };
+    #Open;
+    #Locked : { taker : Principal; at : Int; stamp : Nat64 };
+    #Paid : { taker : Principal; askBlock : Nat; payoutStamp : Nat64 };
+    #Refunding : { stamp : Nat64 };
+    #Completed : { taker : Principal; askBlock : Nat; payoutBlock : Nat; at : Int };
+    #Cancelled : { at : Int; refundBlock : Nat };
+    #NeedsReview : { leg : Leg; taker : ?Principal; askBlock : ?Nat; stamp : Nat64 };
+  };
+
+  public type Offer = {
+    id : Nat;
+    maker : Principal;
+    side : Side;
+    sellAmount : Nat;
+    askAmount : Nat;
+    createdAt : Int;
+    expiresAt : Int;
+    var status : Status;
+    // The offer cannot be accepted before this time. Set after a failed accept.
+    var acceptAfter : Int;
+  };
+
+  public type Trade = {
+    offerId : Nat;
+    at : Int;
+    side : Side;
+    goldao : Nat;
+    icp : Nat;
+    askBlock : Nat;
+    payoutBlock : Nat;
+  };
+
+  public type PauseReason = { #none; #admin; #badFee };
+
+  public type EventLevel = { #info; #warning; #critical };
+
+  public type Event = {
+    at : Int;
+    offerId : Nat;
+    level : EventLevel;
+    code : Text;
+    text : Text;
+  };
+
+  // One line per operation, with the principal that did it.
+  public type LogEntry = {
+    at : Int;
+    offerId : Nat;
+    by : Principal;
+    code : Text;
+    text : Text;
+  };
+
+  public type DefiState = {
+    var nextId : Nat;
+    var pause : PauseReason;
+    var ledgersChecked : Bool;
+    offers : Map.Map<Nat, Offer>;
+    var trades : [Trade];
+    var events : [Event];
+    var log : [LogEntry];
+  };
+
+  // Public views. The status is shown as a plain variant without the internal stamps.
+  public type StatusView = {
+    #Creating;
+    #Open;
+    #Locked;
+    #Paid;
+    #Refunding;
+    #Completed : { askBlock : Nat; payoutBlock : Nat; at : Int };
+    #Cancelled : { at : Int; refundBlock : Nat };
+    #NeedsReview : Leg;
+  };
+
+  public type OfferView = {
+    id : Nat;
+    maker : Principal;
+    side : Side;
+    sellAmount : Nat;
+    askAmount : Nat;
+    createdAt : Int;
+    expiresAt : Int;
+    taker : ?Principal;
+    acceptAfter : Int;
+    status : StatusView;
+  };
+
+  public type OfferPage = { offers : [OfferView]; total : Nat };
+
+  public type Summary = {
+    openOffers : Nat;
+    openGoldao : Nat;
+    openIcp : Nat;
+    tradesCount : Nat;
+    goldao7d : Nat;
+    icp7d : Nat;
+  };
+
+  public type DefiConfig = {
+    goldaoLedger : Text;
+    icpLedger : Text;
+    goldaoFee : Nat;
+    icpFee : Nat;
+    goldaoMin : Nat;
+    goldaoMax : Nat;
+    icpMin : Nat;
+    icpMax : Nat;
+    minExpiryNs : Int;
+    maxExpiryNs : Int;
+    maxActivePerPrincipal : Nat;
+    acceptCooldownNs : Int;
+    spenderSubaccount : Blob;
+    pause : PauseReason;
+    ledgersChecked : Bool;
+    productionCanister : Text;
+    enforceCanister : Bool;
+  };
+
+  public type AdminView = {
+    pause : PauseReason;
+    ledgersChecked : Bool;
+    needsReview : [OfferView];
+    pending : [OfferView];
+    events : [Event];
+  };
+};
