@@ -1,0 +1,144 @@
+// Data of the DeFi page. Everything here is read only.
+import { useAuth } from "@/context/AuthContext";
+import { loadEnv } from "@/hooks/useBackendActor";
+import { POLL, POOLS } from "@/lib/api";
+import { type Asset, swapDirection, takerLegs } from "@/lib/defi-format";
+import { getPoolQuote, getPoolRatio } from "@/lib/icpswap-quote";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import type { OfferView, Side } from "../../backend";
+
+const KEY = "defi";
+const REFRESH = 20_000;
+
+/** Current time in ms, refreshed on a timer so countdowns stay right without new requests. */
+export function useNow(everyMs = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), everyMs);
+    return () => clearInterval(t);
+  }, [everyMs]);
+  return now;
+}
+
+/** Limits, fees and the state of the desk. Changes only on deploy or when an admin pauses it. */
+export function useDefiConfig() {
+  const { actor } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "config"],
+    queryFn: () => actor!.defiConfig(),
+    enabled: !!actor,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  });
+}
+
+export function useDefiSummary() {
+  const { actor } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "summary"],
+    queryFn: () => actor!.defiSummary(),
+    enabled: !!actor,
+    refetchInterval: REFRESH,
+  });
+}
+
+/** One page of open offers of one side, best price first. */
+export function useOpenOffers(side: Side, page: number) {
+  const { actor } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "open", side, page],
+    queryFn: () => actor!.defiOpenOffers(side, BigInt(page)),
+    enabled: !!actor,
+    refetchInterval: REFRESH,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Offers of the signed-in person, as maker or as taker. Empty when signed out. */
+export function useMyOffers(enabled: boolean) {
+  const { actor, principalId } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "mine", principalId],
+    queryFn: () => actor!.defiMyOffers(),
+    enabled: !!actor && enabled,
+    refetchInterval: REFRESH,
+  });
+}
+
+export function useRecentTrades(enabled: boolean) {
+  const { actor } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "trades"],
+    queryFn: () => actor!.defiRecentTrades(),
+    enabled: !!actor && enabled,
+    refetchInterval: 30_000,
+  });
+}
+
+export function useActivity(enabled: boolean) {
+  const { actor } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "activity"],
+    queryFn: () => actor!.defiActivity(),
+    enabled: !!actor && enabled,
+    refetchInterval: 30_000,
+  });
+}
+
+/** ICP per GOLDAO on ICPSwap for a tiny trade. A reference only. */
+export function useSwapPrice() {
+  return useQuery({
+    queryKey: [KEY, "swap-price"],
+    queryFn: async () => {
+      const goldaoPerIcp = await getPoolRatio(
+        POOLS.GOLDAO_ICP.id,
+        POOLS.GOLDAO_ICP.zeroForOne,
+      );
+      return goldaoPerIcp && goldaoPerIcp > 0 ? 1 / goldaoPerIcp : null;
+    },
+    staleTime: POLL.SLOW,
+    refetchInterval: POLL.SLOW,
+  });
+}
+
+/**
+ * What ICPSwap would give for the same payment, one quote per offer on screen.
+ * The result is indexed like the offers. Null means no quote for that offer.
+ */
+export function useSwapQuotes(offers: OfferView[]): Array<bigint | null> {
+  const results = useQueries({
+    queries: offers.map((o) => {
+      const { pay } = takerLegs(o);
+      return {
+        queryKey: [KEY, "quote", pay.asset, pay.amount.toString()],
+        queryFn: () => quote(pay.asset, pay.amount),
+        staleTime: 60_000,
+        retry: false,
+        refetchOnWindowFocus: false,
+      };
+    }),
+  });
+  return results.map((r) => r.data ?? null);
+}
+
+async function quote(payAsset: Asset, amount: bigint): Promise<bigint | null> {
+  return getPoolQuote(
+    POOLS.GOLDAO_ICP.id,
+    amount.toString(),
+    swapDirection(payAsset),
+  );
+}
+
+/** True when this deployment is the production canister, the only one where offers can be made. */
+export function useIsProduction(productionCanister: string | undefined) {
+  return useQuery({
+    queryKey: [KEY, "is-production", productionCanister],
+    queryFn: async () => {
+      const env = await loadEnv();
+      return env.backend_canister_id === productionCanister;
+    },
+    enabled: !!productionCanister,
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+}
