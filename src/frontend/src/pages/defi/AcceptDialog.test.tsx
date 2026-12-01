@@ -50,6 +50,12 @@ describe("AcceptDialog", () => {
     expect(screen.getByText("260.0002 ICP")).toBeTruthy();
   });
 
+  it("shows the swap fee as waived", () => {
+    open();
+    expect(screen.getByText("Swap fee")).toBeTruthy();
+    expect(screen.getByText("Waived")).toBeTruthy();
+  });
+
   it("blocks the button when the wallet cannot cover the payment and a fee", () => {
     balances = { GOLDAO: 0n, ICP: 100n * E8S };
     open();
