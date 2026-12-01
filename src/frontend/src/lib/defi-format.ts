@@ -1,0 +1,223 @@
+// Pure helpers of the DeFi page: amounts, prices, times and plain-language statuses.
+// Nothing here talks to the network, and nothing here depends on another page.
+
+import { POOLS } from "@/lib/api";
+import type { OfferView, Side, StatusView } from "../backend";
+
+export type Asset = "GOLDAO" | "ICP";
+
+// The side as the backend sends it. Compared as a string so this file loads without the generated actor.
+const SELL_GOLDAO = "sellGoldao" as Side;
+
+const E8S = 100_000_000n;
+const NS_PER_MS = 1_000_000n;
+
+/** Maximum decimals shown per asset. Amounts are always rounded down, never up. */
+const DECIMALS: Record<Asset, number> = { GOLDAO: 2, ICP: 4 };
+
+/** e8s -> "1,234.56". Rounds down, groups thousands and drops trailing zeros. */
+export function fmtAmount(e8s: bigint, asset: Asset): string {
+  const decimals = DECIMALS[asset];
+  const unit = E8S / 10n ** BigInt(decimals);
+  const cents = e8s / unit;
+  const scale = 10n ** BigInt(decimals);
+  const whole = (cents / scale).toLocaleString("en-US");
+  const frac = (cents % scale).toString().padStart(decimals, "0");
+  const trimmed = frac.replace(/0+$/, "");
+  return trimmed ? `${whole}.${trimmed}` : whole;
+}
+
+/** ICP per GOLDAO of an offer. Display only. */
+export function priceOf(
+  o: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
+) {
+  const { goldao, icp } = goldaoIcp(o);
+  return goldao === 0n ? 0 : Number(icp) / Number(goldao);
+}
+
+export function fmtPrice(p: number): string {
+  return p.toFixed(5);
+}
+
+/** The GOLDAO and ICP amounts of an offer, whatever its side. */
+export function goldaoIcp(
+  o: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
+) {
+  return o.side === SELL_GOLDAO
+    ? { goldao: o.sellAmount, icp: o.askAmount }
+    : { goldao: o.askAmount, icp: o.sellAmount };
+}
+
+export type Leg = { asset: Asset; amount: bigint };
+
+/** What the person taking the offer pays and receives. */
+export function takerLegs(
+  o: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
+): {
+  pay: Leg;
+  get: Leg;
+} {
+  return o.side === SELL_GOLDAO
+    ? {
+        get: { asset: "GOLDAO", amount: o.sellAmount },
+        pay: { asset: "ICP", amount: o.askAmount },
+      }
+    : {
+        get: { asset: "ICP", amount: o.sellAmount },
+        pay: { asset: "GOLDAO", amount: o.askAmount },
+      };
+}
+
+/** Direction of the ICPSwap pool for a payment in `asset` (token0 = ICP, token1 = GOLDAO). */
+export function swapDirection(payAsset: Asset): boolean {
+  const icpToGoldao = POOLS.GOLDAO_ICP.zeroForOne;
+  return payAsset === "ICP" ? icpToGoldao : !icpToGoldao;
+}
+
+/**
+ * How much better the offer is than swapping the same payment on ICPSwap, in percent.
+ * Positive means the offer gives more. Null when there is no quote.
+ */
+export function deltaVsSwap(
+  receive: bigint,
+  swapOut: bigint | null | undefined,
+): number | null {
+  if (swapOut === null || swapOut === undefined || swapOut <= 0n) return null;
+  return ((Number(receive) - Number(swapOut)) / Number(swapOut)) * 100;
+}
+
+/** The comparison as a sentence fragment: "+15.7% more" or "3.0% less". */
+export function fmtMore(d: number): string {
+  const text = Math.abs(d).toFixed(1);
+  if (text === "0.0") return "same";
+  return d > 0 ? `+${text}% more` : `${text}% less`;
+}
+
+/** Nanoseconds since the epoch -> milliseconds. */
+export function nsToMs(ns: bigint): number {
+  return Number(ns / NS_PER_MS);
+}
+
+/** "6d 4h", "20h", "35m" or "Expired". */
+export function timeLeft(expiresAtNs: bigint, nowMs: number): string {
+  const ms = nsToMs(expiresAtNs) - nowMs;
+  if (ms <= 0) return "Expired";
+  const minutes = Math.floor(ms / 60_000);
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h`;
+  return `${Math.max(1, minutes)}m`;
+}
+
+/** Minutes left of the waiting time after a failed accept, or 0 when there is none. */
+export function cooldownMinutes(acceptAfterNs: bigint, nowMs: number): number {
+  const ms = nsToMs(acceptAfterNs) - nowMs;
+  return ms > 0 ? Math.ceil(ms / 60_000) : 0;
+}
+
+/** True when a new taker can accept the offer right now. */
+export function isTradable(o: OfferView, nowMs: number): boolean {
+  return (
+    o.status.__kind__ === "Open" &&
+    nsToMs(o.expiresAt) > nowMs &&
+    cooldownMinutes(o.acceptAfter, nowMs) === 0
+  );
+}
+
+export type Tone = "good" | "warn" | "gold" | "mute";
+
+export type StatusInfo = { label: string; tone: Tone; help: string };
+
+/** Plain-language status of an offer for the person who made it. */
+export function statusInfo(s: StatusView): StatusInfo {
+  switch (s.__kind__) {
+    case "Creating":
+      return {
+        label: "Publishing",
+        tone: "gold",
+        help: "Your tokens are being moved into escrow. The offer opens when that is confirmed.",
+      };
+    case "Open":
+      return { label: "Open", tone: "gold", help: "Waiting for a taker." };
+    case "Locked":
+      return {
+        label: "Paying",
+        tone: "warn",
+        help: "A payment is in progress. This takes a few seconds.",
+      };
+    case "Paid":
+      return {
+        label: "Settling",
+        tone: "warn",
+        help: "The payment to the maker has been made. The escrow is being released to the taker, and it is retried until it succeeds.",
+      };
+    case "Refunding":
+      return {
+        label: "Refunding",
+        tone: "warn",
+        help: "The escrow is being returned to the maker, and it is retried until it succeeds.",
+      };
+    case "Completed":
+      return { label: "Completed", tone: "good", help: "The trade is done." };
+    case "Cancelled":
+      return {
+        label: "Cancelled",
+        tone: "mute",
+        help: "The escrow was returned to the maker.",
+      };
+    case "NeedsReview":
+      return {
+        label: "Under review",
+        tone: "warn",
+        help: "A ledger call has no confirmed result. An admin has to check it. The escrow stays untouched meanwhile.",
+      };
+  }
+}
+
+/** Offers that still need someone to push them forward. */
+export function isPending(s: StatusView): boolean {
+  return (
+    s.__kind__ === "Creating" ||
+    s.__kind__ === "Locked" ||
+    s.__kind__ === "Paid" ||
+    s.__kind__ === "Refunding"
+  );
+}
+
+/** Operation log codes written by the backend, as short labels. */
+export function activityLabel(code: string): string {
+  switch (code) {
+    case "created":
+      return "Offer opened";
+    case "accept_failed":
+      return "Accept failed";
+    case "paid":
+      return "Taker paid";
+    case "completed":
+      return "Trade completed";
+    case "cancel":
+      return "Cancel requested";
+    case "expired":
+      return "Offer expired";
+    case "cancelled":
+      return "Escrow returned";
+    case "resolved":
+      return "Resolved by admin";
+    case "paused":
+      return "Desk paused";
+    case "resumed":
+      return "Desk resumed";
+    default: {
+      const text = code.replace(/_/g, " ");
+      return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+  }
+}
+
+export function fmtDateNs(ns: bigint): string {
+  return new Date(nsToMs(ns)).toLocaleString("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
