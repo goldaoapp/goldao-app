@@ -134,8 +134,8 @@ export function useAcceptOffer() {
         {
           ...ledgerDeps(signer),
           readOffer: (id, side) => findOpenOffer(signer.actor, id, side),
-          accept: async (id, sell, ask) => {
-            const r = await signer.actor.defiAcceptOffer(id, sell, ask);
+          accept: async (id, side, sell, ask) => {
+            const r = await signer.actor.defiAcceptOffer(id, side, sell, ask);
             return r.__kind__ === "ok"
               ? { ok: true, status: r.ok }
               : { ok: false, err: r.err };
