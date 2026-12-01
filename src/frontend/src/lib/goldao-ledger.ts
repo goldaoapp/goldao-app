@@ -17,12 +17,21 @@ import { Principal } from "@icp-sdk/core/principal";
 export const GOLDAO_LEDGER = "tyyy3-4aaaa-aaaaq-aab7a-cai";
 /** Test token ledger used by the test deployment. */
 export const GOLDAO_TEST_LEDGER = "q4yq5-miaaa-aaaaj-qsjca-cai";
-/** The only ledgers a wallet signature may be requested for, whatever the backend reports. */
+/** ICP ledger. Used by the DeFi desk and the wallet send. */
+export const ICP_LEDGER = "ryjl3-tyaaa-aaaaa-aaaba-cai";
+/** ICP ledger fee (0.0001 ICP). */
+export const ICP_FEE_E8S = 10_000n;
+/** The only ledgers the game may ask a wallet signature for, whatever the backend reports. */
 const SIGNABLE_LEDGERS: readonly string[] = [GOLDAO_LEDGER, GOLDAO_TEST_LEDGER];
+/** The only ledgers the DeFi desk and the wallet send may sign for. Never reachable from the game. */
+const DESK_LEDGERS: readonly string[] = [GOLDAO_LEDGER, ICP_LEDGER];
 
-/** Throws unless the ledger is one of the known ones. No id means the real GOLDAO ledger. */
-export function assertKnownLedger(ledgerId?: string): void {
-  if (ledgerId && !SIGNABLE_LEDGERS.includes(ledgerId)) {
+/** Throws unless the ledger is one of the allowed ones. No id means the real GOLDAO ledger. */
+export function assertKnownLedger(
+  ledgerId?: string,
+  allowed: readonly string[] = SIGNABLE_LEDGERS,
+): void {
+  if (ledgerId && !allowed.includes(ledgerId)) {
     throw new Error("Unknown ledger. The operation was cancelled.");
   }
 }
@@ -372,9 +381,9 @@ export async function fetchLastBurn(): Promise<LastBurn | null> {
 
 /* ── Game wallet (real ledger mode) ─────────────────────────────────────── */
 
-const acct = (p: string): Icrc1Account => ({
+const acct = (p: string, sub?: Uint8Array): Icrc1Account => ({
   owner: Principal.fromText(p),
-  subaccount: [],
+  subaccount: sub ? [sub] : [],
 });
 
 /** Wallet balance (e8s) of a principal. */
@@ -391,11 +400,12 @@ export async function fetchAllowanceInfo(
   owner: string,
   spender: string,
   ledgerId?: string,
+  spenderSubaccount?: Uint8Array,
 ): Promise<{ allowance: bigint; expiresAtMs?: number }> {
   const l = await getGameLedger(ledgerId);
   const r = await l.icrc2_allowance({
     account: acct(owner),
-    spender: acct(spender),
+    spender: acct(spender, spenderSubaccount),
   });
   const exp = r.expires_at[0];
   return {
@@ -409,15 +419,18 @@ export async function fetchAllowance(
   owner: string,
   spender: string,
   ledgerId?: string,
+  spenderSubaccount?: Uint8Array,
 ): Promise<bigint> {
-  return (await fetchAllowanceInfo(owner, spender, ledgerId)).allowance;
+  return (await fetchAllowanceInfo(owner, spender, ledgerId, spenderSubaccount))
+    .allowance;
 }
 
 async function signedLedger(
   identity: unknown,
   ledgerId?: string,
+  allowed: readonly string[] = SIGNABLE_LEDGERS,
 ): Promise<LedgerActor> {
-  assertKnownLedger(ledgerId);
+  assertKnownLedger(ledgerId, allowed);
   const agent = await SignedAgent.create({
     identity: identity as never,
     host: "https://icp-api.io",
@@ -448,12 +461,54 @@ export async function approveSpender(
   expiresInMs?: number,
   ledgerId?: string,
 ): Promise<void> {
-  const l = await signedLedger(identity, ledgerId);
+  return approveOn(
+    SIGNABLE_LEDGERS,
+    identity,
+    spender,
+    amount,
+    expiresInMs,
+    ledgerId,
+  );
+}
+
+/**
+ * Authorizes the DeFi desk (a subaccount of the app canister) on GOLDAO or ICP. Always expires.
+ * Kept apart from approveSpender so the game can never reach the ICP ledger.
+ */
+export async function approveDesk(
+  identity: unknown,
+  spender: string,
+  spenderSubaccount: Uint8Array,
+  amount: bigint,
+  expiresInMs: number,
+  ledgerId: string,
+): Promise<void> {
+  return approveOn(
+    DESK_LEDGERS,
+    identity,
+    spender,
+    amount,
+    expiresInMs,
+    ledgerId,
+    spenderSubaccount,
+  );
+}
+
+async function approveOn(
+  allowed: readonly string[],
+  identity: unknown,
+  spender: string,
+  amount: bigint,
+  expiresInMs?: number,
+  ledgerId?: string,
+  spenderSubaccount?: Uint8Array,
+): Promise<void> {
+  const l = await signedLedger(identity, ledgerId, allowed);
   let res: { Ok: bigint } | { Err: Record<string, unknown> };
   try {
     res = await l.icrc2_approve({
       from_subaccount: [],
-      spender: acct(spender),
+      spender: acct(spender, spenderSubaccount),
       amount,
       expected_allowance: [],
       expires_at:
@@ -470,13 +525,74 @@ export async function approveSpender(
       const owner = (identity as { getPrincipal(): Principal })
         .getPrincipal()
         .toText();
-      const allowance = await fetchAllowance(owner, spender, ledgerId);
+      const allowance = await fetchAllowance(
+        owner,
+        spender,
+        ledgerId,
+        spenderSubaccount,
+      );
       if (allowance >= amount) return;
     }
     throw e;
   }
   if ("Err" in res) {
     throw new Error("The authorization was rejected by the ledger.");
+  }
+}
+
+/** Fee of each ledger a wallet send may use. Fixed here, never taken from the caller. */
+const SEND_FEES: Record<string, bigint> = {
+  [GOLDAO_LEDGER]: GOLDAO_FEE_E8S,
+  [ICP_LEDGER]: ICP_FEE_E8S,
+};
+
+/** The ledger answered and refused the transfer: nothing was sent. */
+export class TransferRejected extends Error {}
+/** The call was made but no answer could be trusted: the transfer may or may not have happened. */
+export class TransferUnknown extends Error {}
+
+/**
+ * Sends GOLDAO or ICP from the caller's own wallet to a principal. The ledger fee is paid on top.
+ * Only the two real ledgers are accepted. Never retried here: when the outcome cannot be confirmed
+ * it throws TransferUnknown and the person checks the balance before sending again.
+ */
+export async function transferTokens(
+  identity: unknown,
+  ledgerId: string,
+  to: string,
+  amount: bigint,
+): Promise<void> {
+  const fee = SEND_FEES[ledgerId];
+  if (fee === undefined) {
+    throw new Error("Unknown ledger. The operation was cancelled.");
+  }
+  if (amount <= 0n) throw new Error("Enter an amount.");
+  const l = await signedLedger(identity, ledgerId, DESK_LEDGERS);
+  let res: { Ok: bigint } | { Err: Record<string, unknown> };
+  try {
+    res = await l.icrc1_transfer({
+      to: acct(to),
+      fee: [fee],
+      memo: [],
+      from_subaccount: [],
+      created_at_time: [],
+      amount,
+    });
+  } catch {
+    throw new TransferUnknown(
+      "The transfer could not be confirmed. Check your balance before sending again.",
+    );
+  }
+  if ("Err" in res) {
+    if ("InsufficientFunds" in res.Err) {
+      throw new TransferRejected("Not enough funds in your wallet.");
+    }
+    if ("BadFee" in res.Err) {
+      throw new TransferRejected(
+        "The ledger fee changed. Reload the page and try again.",
+      );
+    }
+    throw new TransferRejected("The ledger rejected the transfer.");
   }
 }
 
