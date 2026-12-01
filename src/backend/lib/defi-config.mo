@@ -14,15 +14,17 @@ module {
   public let GOLDAO_FEE : Nat = 1_000_000_000;
   public let ICP_FEE : Nat = 10_000;
 
-  // Amount limits of one offer, per asset, in e8s. Both limits apply to the same offer.
-  public let GOLDAO_MIN : Nat = 5_000_000_000;
-  public let GOLDAO_MAX : Nat = 500_000_000_000;
+  // Amount limits of one offer, per asset, in e8s. Both limits apply to the same offer. There is no
+  // practical maximum: a maker can only offer what the wallet holds.
+  public let NO_LIMIT : Nat = 100_000_000_000_000_000_000;
+  public let GOLDAO_MIN : Nat = 10_000_000_000;
+  public let GOLDAO_MAX : Nat = NO_LIMIT;
   public let ICP_MIN : Nat = 10_000_000;
-  public let ICP_MAX : Nat = 1_000_000_000;
+  public let ICP_MAX : Nat = NO_LIMIT;
 
-  // Safety caps of the first version. Escrow caps are per asset, in e8s.
-  public let ESCROW_CAP_GOLDAO : Nat = 5_000_000_000_000;
-  public let ESCROW_CAP_ICP : Nat = 10_000_000_000;
+  // Total held in escrow per asset, in e8s. Not limited either.
+  public let ESCROW_CAP_GOLDAO : Nat = NO_LIMIT;
+  public let ESCROW_CAP_ICP : Nat = NO_LIMIT;
   public let MAX_ACTIVE_OFFERS : Nat = 100;
   public let MAX_ACTIVE_PER_PRINCIPAL : Nat = 5;
   public let MAX_RECORDS : Nat = 1_000;
@@ -31,13 +33,15 @@ module {
   public let MAX_LOG : Nat = 500;
   public let PAGE_SIZE : Nat = 20;
 
-  // After an accept fails, the offer cannot be accepted again for this long. It gives the maker
-  // time to cancel, and it limits how often one offer can be hit with failing accepts.
-  public let ACCEPT_COOLDOWN_NS : Int = 600_000_000_000;
+  // After an accept fails at the ledger, the offer cannot be accepted again for this long. Zero
+  // means no waiting. The mechanism stays in place so a penalty can be added later.
+  public let ACCEPT_COOLDOWN_NS : Int = 0;
 
-  // Offer lifetime.
+  // Offer lifetime. A lifetime of zero seconds means the offer never expires on its own, which is
+  // stored as this many nanoseconds.
   public let MIN_EXPIRY_NS : Int = 3_600_000_000_000;
   public let MAX_EXPIRY_NS : Int = 7_776_000_000_000_000;
+  public let NO_EXPIRY_NS : Int = 3_153_600_000_000_000_000;
 
   // A retry with the same timestamp is safe for a little less than the ledger window of 24 hours.
   public let RETRY_WINDOW_NS : Nat64 = 72_000_000_000_000;
