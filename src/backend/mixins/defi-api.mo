@@ -278,6 +278,7 @@ mixin (
     switch (Defi.termsError(side, sellAmount, askAmount)) { case (?e) return #err(e); case null {} };
     let now = Time.now();
     switch (Defi.expiryError(expiresInSeconds * 1_000_000_000)) { case (?e) return #err(e); case null {} };
+    let lifetime : Int = if (expiresInSeconds == 0) Cfg.NO_EXPIRY_NS else expiresInSeconds * 1_000_000_000;
     Defi.prune(defiState);
     switch (Defi.capsError(defiState, caller, side, sellAmount)) { case (?e) return #err(e); case null {} };
     let id = defiState.nextId;
@@ -289,7 +290,7 @@ mixin (
       sellAmount;
       askAmount;
       createdAt = now;
-      expiresAt = now + expiresInSeconds * 1_000_000_000;
+      expiresAt = now + lifetime;
       var status = #Creating({ stamp = Defi.stampOf(now) });
       var acceptAfter = 0;
     };
@@ -302,19 +303,26 @@ mixin (
     };
   };
 
-  public shared ({ caller }) func defiAcceptOffer(id : Nat, expectedSell : Nat, expectedAsk : Nat) : async Result.Result<Types.StatusView, Text> {
+  public shared ({ caller }) func defiAcceptOffer(id : Nat, expectedSide : Types.Side, expectedSell : Nat, expectedAsk : Nat) : async Result.Result<Types.StatusView, Text> {
     if (caller.isAnonymous()) return #err("Sign in first.");
     switch (dClosedReason<system>()) { case (?r) return #err(r); case null {} };
     let o = switch (defiState.offers.get(id)) { case (?o) o; case null return #err("Offer not found.") };
     let now = Time.now();
-    switch (Defi.acceptError(o, caller, expectedSell, expectedAsk, now)) { case (?e) return #err(e); case null {} };
+    switch (Defi.acceptError(o, caller, expectedSide, expectedSell, expectedAsk, now)) { case (?e) return #err(e); case null {} };
     // The taker must be able to pay before the offer is touched. A taker without balance or
     // authorization is refused here and neither locks nor delays the offer. No lock is held
     // during these checks, so the maker can cancel at any time.
-    switch (await dTakerCanPay(o, caller)) { case (?e) return #err(e); case null {} };
+    switch (await dTakerCanPay(o, caller)) {
+      case (?e) {
+        // Only the admin sees this in the events. The public log is not touched by refused accepts.
+        dEvent(id, #info, "accept_denied", e);
+        return #err(e);
+      };
+      case null {};
+    };
     // Everything may have changed during the checks.
     let now2 = Time.now();
-    switch (Defi.acceptError(o, caller, expectedSell, expectedAsk, now2)) { case (?e) return #err(e); case null {} };
+    switch (Defi.acceptError(o, caller, expectedSide, expectedSell, expectedAsk, now2)) { case (?e) return #err(e); case null {} };
     if (not dTryLock(id)) return #err("This offer is busy. Try again.");
     o.status := #Locked({ taker = caller; at = now2; stamp = Defi.stampOf(now2) });
     let failure = try {
