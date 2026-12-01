@@ -1,14 +1,19 @@
 import { Principal } from "@icp-sdk/core/principal";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import type { DefiConfig, OfferView, Side } from "../backend";
 import {
   APPROVE_TTL_MS,
   type AcceptDeps,
+  type CreateDeps,
+  DEFI_CANISTER,
   DEFI_SPENDER_SUB,
   type SendDeps,
   clearUnsureForTests,
   runAccept,
+  runCreate,
   runSend,
+  termsProblem,
 } from "../lib/defi-actions";
 import {
   GOLDAO_LEDGER,
@@ -20,11 +25,14 @@ const E8S = 100_000_000n;
 const NOW = 1_700_000_000_000;
 const NS = 1_000_000n;
 const ME = Principal.fromUint8Array(new Uint8Array(29).fill(7)).toText();
+afterEach(() => clearUnsureForTests(ME));
+
 const USER2 = Principal.fromUint8Array(new Uint8Array(29).fill(9)).toText();
 
 const config = (over: Partial<DefiConfig> = {}): DefiConfig =>
   ({
-    maxExpiryNs: 0n,
+    maxExpiryNs: 90n * 86_400n * 1_000_000_000n,
+    minExpiryNs: 3_600n * 1_000_000_000n,
     enforceCanister: true,
     spenderSubaccount: DEFI_SPENDER_SUB,
     icpFee: 10_000n,
@@ -38,7 +46,7 @@ const config = (over: Partial<DefiConfig> = {}): DefiConfig =>
     ledgersChecked: true,
     icpLedger: ICP_LEDGER,
     pause: "none",
-    productionCanister: "x",
+    productionCanister: DEFI_CANISTER,
     ...over,
   }) as unknown as DefiConfig;
 
@@ -89,7 +97,7 @@ describe("runAccept", () => {
   it("checks, authorizes, checks again and accepts, in that order", async () => {
     const steps: string[] = [];
     const { d, calls } = deps({ onStep: (s) => steps.push(s) });
-    expect(await runAccept(d, seen)).toEqual({ ok: true });
+    expect(await runAccept(d, seen)).toMatchObject({ ok: true });
     expect(steps).toEqual(["check", "approve", "recheck", "accept"]);
     expect(calls).toEqual(["approve", "accept"]);
   });
@@ -126,7 +134,7 @@ describe("runAccept", () => {
       readAllowance: async () => 5n * E8S,
       readBalance: async () => 3n * E8S + 10_000n,
     });
-    expect(await runAccept(d, seen)).toEqual({ ok: true });
+    expect(await runAccept(d, seen)).toMatchObject({ ok: true });
     expect(calls).toEqual(["accept"]);
   });
 
@@ -195,15 +203,14 @@ describe("runAccept", () => {
     }
   });
 
-  it("stops after authorizing if the offer is taken meanwhile, without accepting", async () => {
-    let reads = 0;
+  it("leaves the final offer checks to the desk after authorizing", async () => {
     const { d, calls } = deps({
-      readOffer: async () =>
-        ++reads > 1
-          ? offer({ status: { __kind__: "Locked", Locked: null } })
-          : offer(),
+      accept: async () => ({ ok: false, err: "This offer is no longer open." }),
     });
-    expect(await runAccept(d, seen)).toMatchObject({ code: "taken" });
+    expect(await runAccept(d, seen)).toMatchObject({
+      code: "rejected",
+      message: "This offer is no longer open.",
+    });
     expect(calls).toEqual(["approve"]);
   });
 
@@ -237,8 +244,8 @@ describe("runAccept", () => {
     const second = await runAccept(d, seen);
     expect(second).toMatchObject({ code: "busy" });
     release();
-    expect(await first).toEqual({ ok: true });
-    expect(await runAccept(d, seen)).toEqual({ ok: true });
+    expect(await first).toMatchObject({ ok: true });
+    expect(await runAccept(d, seen)).toMatchObject({ ok: true });
   });
 
   it("turns a thrown error into a failure and frees the offer", async () => {
@@ -250,7 +257,7 @@ describe("runAccept", () => {
     const r = await runAccept(d, seen);
     expect(r).toMatchObject({ ok: false, code: "error" });
     if (!r.ok) expect(r.message.length).toBeLessThan(250);
-    expect(await runAccept(deps().d, seen)).toEqual({ ok: true });
+    expect(await runAccept(deps().d, seen)).toMatchObject({ ok: true });
   });
 
   it("shows the backend refusal as text", async () => {
@@ -409,5 +416,223 @@ describe("guards across operations", () => {
     expect(await runSend(d, input)).toMatchObject({ code: "unsure" });
     expect(sent.length).toBe(1);
     clearUnsureForTests(ME);
+  });
+});
+
+const terms = {
+  side: "sellGoldao" as Side,
+  sellAmount: 1000n * E8S,
+  askAmount: 3n * E8S,
+  expiresInSeconds: 7n * 86_400n,
+};
+
+function createDeps(over: Partial<CreateDeps> = {}) {
+  const calls: string[] = [];
+  let allowance = 0n;
+  const d: CreateDeps = {
+    me: ME,
+    isProduction: async () => true,
+    readConfig: async () => config(),
+    readBalance: async () => 5000n * E8S,
+    readAllowance: async () => allowance,
+    approve: async (_a, amount) => {
+      calls.push("approve");
+      allowance = amount;
+    },
+    create: async () => {
+      calls.push("create");
+      return { ok: true, id: 12n };
+    },
+    ...over,
+  };
+  return { d, calls };
+}
+
+describe("runCreate", () => {
+  it("checks, authorizes, checks again and creates, in that order", async () => {
+    const steps: string[] = [];
+    const { d, calls } = createDeps({ onStep: (s) => steps.push(s) });
+    expect(await runCreate(d, terms)).toEqual({ ok: true, id: 12n });
+    expect(steps).toEqual(["check", "approve", "recheck", "create"]);
+    expect(calls).toEqual(["approve", "create"]);
+  });
+
+  it("authorizes the amount offered plus the fee, in the asset sold", async () => {
+    let given: [string, bigint, number] | null = null;
+    let allowance = 0n;
+    const { d } = createDeps({
+      approve: async (a, n, ttl) => {
+        given = [a, n, ttl];
+        allowance = n;
+      },
+      readAllowance: async () => allowance,
+    });
+    await runCreate(d, terms);
+    expect(given).toEqual([
+      "GOLDAO",
+      1000n * E8S + 1_000_000_000n,
+      APPROVE_TTL_MS,
+    ]);
+  });
+
+  it("uses ICP as the asset when the offer sells ICP", async () => {
+    let asset = "";
+    let allowance = 0n;
+    const { d } = createDeps({
+      approve: async (a, n) => {
+        asset = a;
+        allowance = n;
+      },
+      readAllowance: async () => allowance,
+    });
+    await runCreate(d, {
+      ...terms,
+      side: "sellIcp" as Side,
+      sellAmount: 2n * E8S,
+      askAmount: 600n * E8S,
+    });
+    expect(asset).toBe("ICP");
+  });
+
+  it("does not authorize again when the allowance already covers it", async () => {
+    const { d, calls } = createDeps({ readAllowance: async () => 2000n * E8S });
+    await runCreate(d, terms);
+    expect(calls).toEqual(["create"]);
+  });
+
+  it("refuses before authorizing when the balance does not cover amount and both fees", async () => {
+    const { d, calls } = createDeps({
+      readBalance: async () => 1000n * E8S + 1_000_000_000n,
+    });
+    expect(await runCreate(d, terms)).toMatchObject({
+      ok: false,
+      code: "funds",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses terms outside the limits of the desk", async () => {
+    const { d, calls } = createDeps();
+    expect(
+      await runCreate(d, { ...terms, sellAmount: 10n * E8S }),
+    ).toMatchObject({ code: "terms" });
+    expect(
+      await runCreate(d, { ...terms, askAmount: 11n * E8S }),
+    ).toMatchObject({ code: "terms" });
+    expect(
+      await runCreate(d, { ...terms, expiresInSeconds: 60n }),
+    ).toMatchObject({ code: "terms" });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses when the desk is not the production one or settings differ", async () => {
+    const a = createDeps({ isProduction: async () => false });
+    expect(await runCreate(a.d, terms)).toMatchObject({ code: "preview" });
+    const b = createDeps({
+      readConfig: async () => config({ productionCanister: "other" }),
+    });
+    expect(await runCreate(b.d, terms)).toMatchObject({ code: "config" });
+    expect([...a.calls, ...b.calls]).toEqual([]);
+  });
+
+  it("does not create if the balance dropped after authorizing", async () => {
+    let reads = 0;
+    const { d, calls } = createDeps({
+      readBalance: async () => (reads++ === 0 ? 5000n * E8S : 10n * E8S),
+    });
+    expect(await runCreate(d, terms)).toMatchObject({ code: "funds" });
+    expect(calls).toEqual(["approve"]);
+  });
+
+  it("reports a refusal from the desk", async () => {
+    const { d } = createDeps({
+      create: async () => ({
+        ok: false,
+        err: "You have too many active offers.",
+      }),
+    });
+    expect(await runCreate(d, terms)).toMatchObject({
+      code: "rejected",
+      message: "You have too many active offers.",
+    });
+  });
+
+  it("says the result is unknown when the last call has no answer, and blocks a second try", async () => {
+    const { d } = createDeps({
+      create: async () => {
+        throw new Error("timeout");
+      },
+    });
+    expect(await runCreate(d, terms)).toMatchObject({ code: "unknown" });
+    // No second offer can be created blind: the first one may exist.
+    expect(await runCreate(createDeps().d, terms)).toMatchObject({
+      code: "unsure",
+    });
+  });
+
+  it("allows only one operation at a time", async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const slow = createDeps({
+      readConfig: async () => {
+        await gate;
+        return config();
+      },
+    });
+    const first = runCreate(slow.d, terms);
+    expect(await runCreate(createDeps().d, terms)).toMatchObject({
+      code: "busy",
+    });
+    release();
+    await first;
+  });
+});
+
+describe("accept with no answer from the last call", () => {
+  it("reports an unknown result instead of a plain error", async () => {
+    const { d } = deps({
+      accept: async () => {
+        throw new Error("timeout");
+      },
+    });
+    expect(await runAccept(d, seen)).toMatchObject({ code: "unknown" });
+    expect(await runAccept(deps().d, seen)).toMatchObject({ code: "unsure" });
+  });
+
+  it("returns the status the desk answered with", async () => {
+    const { d } = deps({
+      accept: async () => ({
+        ok: true,
+        status: { __kind__: "Paid", Paid: null } as never,
+      }),
+    });
+    expect(await runAccept(d, seen)).toMatchObject({
+      ok: true,
+      status: { __kind__: "Paid" },
+    });
+  });
+});
+
+describe("termsProblem", () => {
+  it("accepts terms inside the limits", () => {
+    expect(termsProblem(config(), terms)).toBeNull();
+  });
+  it("names the limits that were broken", () => {
+    expect(
+      termsProblem(config(), { ...terms, sellAmount: 6000n * E8S }),
+    ).toContain("GOLDAO");
+  });
+});
+
+describe("production only", () => {
+  it("refuses a deployment that is not the production canister even if it says it does not enforce it", async () => {
+    const { d, calls } = deps({
+      isProduction: async () => false,
+      readConfig: async () => config({ enforceCanister: false }),
+    });
+    expect(await runAccept(d, seen)).toMatchObject({ code: "preview" });
+    expect(calls).toEqual([]);
   });
 });
