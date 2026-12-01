@@ -3,7 +3,7 @@
 // the page state says. The network calls are passed in, so the rules can be tested alone.
 
 import type { DefiConfig, OfferView, Side, StatusView } from "../backend";
-import { type Asset, fmtAmount, takerLegs } from "./defi-format";
+import { type Asset, fmtAmount, isUnbounded, takerLegs } from "./defi-format";
 import { SEND_FEE, checkRecipient } from "./defi-wallet";
 import { GOLDAO_LEDGER, ICP_LEDGER, TransferUnknown } from "./goldao-ledger";
 
@@ -127,6 +127,7 @@ export type AcceptDeps = {
   approve: (asset: Asset, amount: bigint, ttlMs: number) => Promise<void>;
   accept: (
     id: bigint,
+    side: Side,
     sell: bigint,
     ask: bigint,
   ) => Promise<{ ok: true; status: StatusView } | { ok: false; err: string }>;
@@ -240,7 +241,12 @@ export async function runAccept(
 
     deps.onStep?.("accept");
     reachedFinalCall = true;
-    const res = await deps.accept(seen.id, seen.sellAmount, seen.askAmount);
+    const res = await deps.accept(
+      seen.id,
+      seen.side,
+      seen.sellAmount,
+      seen.askAmount,
+    );
     if (!res.ok) return fail("rejected", clean(res.err));
     return { ok: true, status: res.status };
   } catch (e) {
@@ -334,14 +340,22 @@ export function termsProblem(
       : { min: config.icpMin, max: config.icpMax };
   const s = range(sell.asset);
   const a = range(ask.asset);
+  const between = (min: bigint, max: bigint, asset: Asset) =>
+    isUnbounded(max)
+      ? `at least ${fmtAmount(min, asset)} ${asset}`
+      : `between ${fmtAmount(min, asset)} and ${fmtAmount(max, asset)} ${asset}`;
   if (input.sellAmount < s.min || input.sellAmount > s.max) {
-    return `You can offer between ${fmtAmount(s.min, sell.asset)} and ${fmtAmount(s.max, sell.asset)} ${sell.asset}.`;
+    return `You can offer ${between(s.min, s.max, sell.asset)}.`;
   }
   if (input.askAmount < a.min || input.askAmount > a.max) {
-    return `You can ask between ${fmtAmount(a.min, ask.asset)} and ${fmtAmount(a.max, ask.asset)} ${ask.asset}.`;
+    return `You can ask ${between(a.min, a.max, ask.asset)}.`;
   }
+  // Zero seconds means the offer does not expire.
   const lifeNs = input.expiresInSeconds * 1_000_000_000n;
-  if (lifeNs < config.minExpiryNs || lifeNs > config.maxExpiryNs) {
+  if (
+    input.expiresInSeconds !== 0n &&
+    (lifeNs < config.minExpiryNs || lifeNs > config.maxExpiryNs)
+  ) {
     return "Choose another expiry time.";
   }
   return null;
