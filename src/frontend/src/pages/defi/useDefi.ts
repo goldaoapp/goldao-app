@@ -2,6 +2,7 @@
 import { useAuth } from "@/context/AuthContext";
 import { loadEnv } from "@/hooks/useBackendActor";
 import { POLL, POOLS } from "@/lib/api";
+import { DEFI_CANISTER } from "@/lib/defi-actions";
 import { type Asset, swapDirection, takerLegs } from "@/lib/defi-format";
 import { getPoolQuote, getPoolRatio } from "@/lib/icpswap-quote";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
@@ -130,15 +131,16 @@ async function quote(payAsset: Asset, amount: bigint): Promise<bigint | null> {
   );
 }
 
-/** True when this deployment is the production canister, the only one where offers can be made. */
-export function useIsProduction(productionCanister: string | undefined) {
+/** True when this page talks to the production canister, the only one where offers can be made. */
+export function useIsProduction() {
   return useQuery({
-    queryKey: [KEY, "is-production", productionCanister],
-    queryFn: async () => {
-      const env = await loadEnv();
-      return env.backend_canister_id === productionCanister;
-    },
-    enabled: !!productionCanister,
+    queryKey: [KEY, "is-production"],
+    queryFn: isProductionCanister,
     staleTime: Number.POSITIVE_INFINITY,
   });
+}
+
+export async function isProductionCanister(): Promise<boolean> {
+  const env = await loadEnv();
+  return env.backend_canister_id === DEFI_CANISTER;
 }
