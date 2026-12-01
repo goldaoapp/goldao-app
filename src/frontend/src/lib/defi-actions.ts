@@ -1,0 +1,272 @@
+// Flows that move the person's funds on the DeFi page. Each one re-reads everything it depends on
+// right before acting, and compares it with fixed constants instead of trusting what the backend or
+// the page state says. The network calls are passed in, so the rules can be tested alone.
+
+import type { DefiConfig, OfferView, Side, StatusView } from "../backend";
+import { type Asset, takerLegs } from "./defi-format";
+import { SEND_FEE, checkRecipient } from "./defi-wallet";
+import { GOLDAO_LEDGER, ICP_LEDGER, TransferUnknown } from "./goldao-ledger";
+
+/** Spender account of the desk: the label "DEFI" followed by zeros. Same bytes as the backend. */
+export const DEFI_SPENDER_SUB: Uint8Array = (() => {
+  const b = new Uint8Array(32);
+  b.set([0x44, 0x45, 0x46, 0x49]);
+  return b;
+})();
+
+/** An offer must stay open at least this long after the last check, so it cannot expire mid-flow. */
+const MIN_LIFE_MS = 90_000;
+
+/** The authorization for a payment ends by itself after this long, used or not. */
+export const APPROVE_TTL_MS = 5 * 60_000;
+
+export type Failure = { ok: false; code: string; message: string };
+export type Pass = { ok: true };
+
+const fail = (code: string, message: string): Failure => ({
+  ok: false,
+  code,
+  message,
+});
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) =>
+  a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** What the person saw on screen when they chose the offer. */
+export type SeenOffer = Pick<
+  OfferView,
+  "id" | "side" | "sellAmount" | "askAmount"
+>;
+
+/** Config values that must match this app's own constants before any funds are touched. */
+export function checkConfig(
+  config: DefiConfig,
+  isProduction: boolean,
+): Pass | Failure {
+  if (config.enforceCanister && !isProduction) {
+    return fail("preview", "Offers cannot be accepted in preview mode.");
+  }
+  if ((config.pause as string) !== "none") {
+    return fail("paused", "The desk is paused. Try again later.");
+  }
+  if (!config.ledgersChecked) {
+    return fail("closed", "The desk is not open yet.");
+  }
+  if (
+    config.goldaoLedger !== GOLDAO_LEDGER ||
+    config.icpLedger !== ICP_LEDGER ||
+    config.goldaoFee !== SEND_FEE.GOLDAO ||
+    config.icpFee !== SEND_FEE.ICP ||
+    !sameBytes(config.spenderSubaccount, DEFI_SPENDER_SUB)
+  ) {
+    return fail(
+      "config",
+      "The desk settings do not match this app. Reload the page.",
+    );
+  }
+  return { ok: true };
+}
+
+/** The offer as it is now against what the person saw. */
+export function checkOffer(
+  seen: SeenOffer,
+  fresh: OfferView | null,
+  me: string,
+  nowMs: number,
+): Pass | Failure {
+  if (!fresh) return fail("gone", "This offer is no longer available.");
+  if (
+    fresh.id !== seen.id ||
+    fresh.side !== seen.side ||
+    fresh.sellAmount !== seen.sellAmount ||
+    fresh.askAmount !== seen.askAmount
+  ) {
+    return fail("changed", "This offer changed. Review it again.");
+  }
+  if (fresh.status.__kind__ !== "Open") {
+    return fail("taken", "This offer is no longer open.");
+  }
+  if (fresh.maker.toText() === me) {
+    return fail("own", "You cannot accept your own offer.");
+  }
+  if (Number(fresh.expiresAt / 1_000_000n) - nowMs < MIN_LIFE_MS) {
+    return fail("expiring", "This offer is about to expire.");
+  }
+  if (Number(fresh.acceptAfter / 1_000_000n) > nowMs) {
+    return fail("cooldown", "This offer is paused for a few minutes.");
+  }
+  return { ok: true };
+}
+
+export type AcceptDeps = {
+  me: string;
+  isProduction: () => Promise<boolean>;
+  readConfig: () => Promise<DefiConfig>;
+  /** A fresh read of one open offer, or null when it is not in the book anymore. */
+  readOffer: (id: bigint, side: Side) => Promise<OfferView | null>;
+  /** Balance and allowance straight from the ledger. */
+  readBalance: (asset: Asset) => Promise<bigint>;
+  readAllowance: (asset: Asset) => Promise<bigint>;
+  /** Authorizes the desk for exactly `amount`; the ledger drops it after `ttlMs`. */
+  approve: (asset: Asset, amount: bigint, ttlMs: number) => Promise<void>;
+  accept: (
+    id: bigint,
+    sell: bigint,
+    ask: bigint,
+  ) => Promise<{ ok: true; status: StatusView } | { ok: false; err: string }>;
+  now: () => number;
+  onStep?: (step: AcceptStep) => void;
+};
+
+export type AcceptStep = "check" | "approve" | "recheck" | "accept";
+
+/** Wallets with a transfer whose result is not known. They cannot send again until the page is reloaded. */
+const unsure = new Set<string>();
+
+/** For tests only: forget an unconfirmed transfer. */
+export function clearUnsureForTests(me: string): void {
+  unsure.delete(me);
+}
+
+/** One operation at a time per wallet, whatever it is: they all spend the same balance. */
+const busyWallets = new Set<string>();
+
+const clean = (e: unknown): string => {
+  const text = e instanceof Error ? e.message : String(e);
+  return text.length > 200 ? `${text.slice(0, 200)}…` : text;
+};
+
+async function gate(
+  deps: AcceptDeps,
+  seen: SeenOffer,
+): Promise<Pass | Failure> {
+  const [config, prod, offer] = await Promise.all([
+    deps.readConfig(),
+    deps.isProduction(),
+    deps.readOffer(seen.id, seen.side),
+  ]);
+  const c = checkConfig(config, prod);
+  if (!c.ok) return c;
+  return checkOffer(seen, offer, deps.me, deps.now());
+}
+
+/**
+ * Accepts an offer. Before the person's tokens are authorized, and again right before the desk is
+ * asked to take them, the offer, the desk settings, the balance and the authorization are read
+ * again. Nothing is approved or sent when any of them does not hold.
+ */
+export async function runAccept(
+  deps: AcceptDeps,
+  seen: SeenOffer,
+): Promise<Pass | Failure> {
+  if (busyWallets.has(deps.me)) {
+    return fail(
+      "busy",
+      "Another operation is in progress. Wait for it to finish.",
+    );
+  }
+  busyWallets.add(deps.me);
+  try {
+    const { pay } = takerLegs(seen);
+    const fee = SEND_FEE[pay.asset];
+    const need = pay.amount + fee;
+
+    deps.onStep?.("check");
+    const first = await gate(deps, seen);
+    if (!first.ok) return first;
+    const [balance, allowance] = await Promise.all([
+      deps.readBalance(pay.asset),
+      deps.readAllowance(pay.asset),
+    ]);
+    // Authorizing costs one more fee, unless the authorization already covers the payment.
+    const approveFee = allowance >= need ? 0n : fee;
+    if (balance < need + approveFee) {
+      return fail(
+        "funds",
+        `Not enough ${pay.asset}. You need the payment plus the network fees.`,
+      );
+    }
+
+    if (allowance < need) {
+      deps.onStep?.("approve");
+      await deps.approve(pay.asset, need, APPROVE_TTL_MS);
+    }
+
+    deps.onStep?.("recheck");
+    const second = await gate(deps, seen);
+    if (!second.ok) return second;
+    const [balance2, allowance2] = await Promise.all([
+      deps.readBalance(pay.asset),
+      deps.readAllowance(pay.asset),
+    ]);
+    if (allowance2 < need) {
+      return fail(
+        "allowance",
+        "The authorization is missing. Nothing was paid.",
+      );
+    }
+    if (balance2 < need) {
+      return fail("funds", `Not enough ${pay.asset} to complete the payment.`);
+    }
+
+    deps.onStep?.("accept");
+    const res = await deps.accept(seen.id, seen.sellAmount, seen.askAmount);
+    if (!res.ok) return fail("rejected", clean(res.err));
+    return { ok: true };
+  } catch (e) {
+    return fail("error", clean(e));
+  } finally {
+    busyWallets.delete(deps.me);
+  }
+}
+
+export type SendDeps = {
+  me: string;
+  /** Principals that must never receive tokens from the wallet. */
+  blocked: readonly string[];
+  readBalance: (asset: Asset) => Promise<bigint>;
+  transfer: (asset: Asset, to: string, amount: bigint) => Promise<void>;
+};
+
+/**
+ * Sends tokens from the person's wallet. The address and the funds are checked again right before
+ * signing, and a second send from the same wallet cannot start while one is in progress.
+ */
+export async function runSend(
+  deps: SendDeps,
+  input: { asset: Asset; to: string; amount: bigint },
+): Promise<Pass | Failure> {
+  if (busyWallets.has(deps.me)) {
+    return fail(
+      "busy",
+      "Another operation is in progress. Wait for it to finish.",
+    );
+  }
+  if (unsure.has(deps.me)) {
+    return fail(
+      "unsure",
+      "A previous transfer could not be confirmed. Check your balance and reload the page before sending again.",
+    );
+  }
+  busyWallets.add(deps.me);
+  try {
+    const to = checkRecipient(input.to, deps.me, deps.blocked);
+    if (!to.ok) return fail("recipient", to.reason);
+    if (input.amount <= 0n) return fail("amount", "Enter an amount.");
+    const balance = await deps.readBalance(input.asset);
+    if (balance < input.amount + SEND_FEE[input.asset]) {
+      return fail(
+        "funds",
+        `Not enough ${input.asset}. The network fee is paid on top.`,
+      );
+    }
+    await deps.transfer(input.asset, to.principal, input.amount);
+    return { ok: true };
+  } catch (e) {
+    // "unknown": the transfer may have gone through, so the person must check before trying again.
+    if (e instanceof TransferUnknown) unsure.add(deps.me);
+    return fail(e instanceof TransferUnknown ? "unknown" : "error", clean(e));
+  } finally {
+    busyWallets.delete(deps.me);
+  }
+}
