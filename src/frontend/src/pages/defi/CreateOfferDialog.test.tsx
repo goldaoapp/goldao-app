@@ -81,6 +81,21 @@ describe("CreateOfferDialog", () => {
     });
   });
 
+  it("has no expiry by default and sends zero seconds", async () => {
+    create.mockResolvedValue({ ok: true, id: 3n });
+    open();
+    expect(
+      screen
+        .getByRole("button", { name: "No expiry" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    type(/You sell/, "100");
+    type(/You ask/, "0.26");
+    publish();
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0].expiresInSeconds).toBe(0n);
+  });
+
   it("switching to Sell ICP clears the amounts and uses ICP limits", () => {
     open();
     type(/You sell/, "100");
