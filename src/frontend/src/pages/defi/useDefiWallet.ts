@@ -1,8 +1,12 @@
 // Wallet data of the DeFi page: balances read straight from the ledgers, and the guarded send.
 import { useAuth } from "@/context/AuthContext";
-import { usePageCanister } from "@/hooks/usePageCanister";
 import { POOLS } from "@/lib/api";
-import { type Failure, type Pass, runSend } from "@/lib/defi-actions";
+import {
+  DEFI_CANISTER,
+  type Failure,
+  type Pass,
+  runSend,
+} from "@/lib/defi-actions";
 import type { Asset } from "@/lib/defi-format";
 import {
   GOLDAO_LEDGER,
@@ -40,20 +44,18 @@ export function useWalletBalances() {
   });
 }
 
-/** Addresses that must never receive tokens from the wallet. Ready only once this app's own canister is known. */
+/** Addresses the wallet refuses to send to: the ledgers, the pool and this app's own canister. */
 export function useBlockedRecipients(): { list: string[]; ready: boolean } {
-  const { data: pageCanister } = usePageCanister();
-  return {
-    ready: !!pageCanister,
-    list: [
-      GOLDAO_LEDGER,
-      GOLDAO_TEST_LEDGER,
-      ICP_LEDGER,
-      POOLS.GOLDAO_ICP.id,
-      ...(pageCanister ? [pageCanister] : []),
-    ],
-  };
+  return { ready: true, list: BLOCKED };
 }
+
+const BLOCKED = [
+  GOLDAO_LEDGER,
+  GOLDAO_TEST_LEDGER,
+  ICP_LEDGER,
+  POOLS.GOLDAO_ICP.id,
+  DEFI_CANISTER,
+];
 
 /** Sends tokens from the person's wallet after every check has been repeated. */
 export function useSendTokens() {
