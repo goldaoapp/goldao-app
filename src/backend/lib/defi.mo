@@ -111,7 +111,9 @@ module {
     null;
   };
 
+  // A lifetime of zero means the offer does not expire.
   public func expiryError(lifetimeNs : Int) : ?Text {
+    if (lifetimeNs == 0) return null;
     if (lifetimeNs < Cfg.MIN_EXPIRY_NS or lifetimeNs > Cfg.MAX_EXPIRY_NS) return ?"The expiry is outside the allowed range.";
     null;
   };
@@ -224,7 +226,7 @@ module {
     now >= o.expiresAt;
   };
 
-  public func acceptError(o : Offer, taker : Principal, expectedSell : Nat, expectedAsk : Nat, now : Int) : ?Text {
+  public func acceptError(o : Offer, taker : Principal, expectedSide : Side, expectedSell : Nat, expectedAsk : Nat, now : Int) : ?Text {
     switch (o.status) {
       case (#Open) {};
       case (_) return ?"This offer is not open.";
@@ -232,7 +234,7 @@ module {
     if (isExpired(o, now)) return ?"This offer has expired.";
     if (now < o.acceptAfter) return ?"This offer cannot be accepted for a few minutes. Try again later.";
     if (o.maker == taker) return ?"You cannot accept your own offer.";
-    if (o.sellAmount != expectedSell or o.askAmount != expectedAsk) return ?"The offer changed. Review it and try again.";
+    if (o.side != expectedSide or o.sellAmount != expectedSell or o.askAmount != expectedAsk) return ?"The offer changed. Review it and try again.";
     null;
   };
 
