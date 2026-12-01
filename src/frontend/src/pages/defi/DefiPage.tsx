@@ -1,0 +1,155 @@
+import { PageHeader } from "@/components/common";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/context/AuthContext";
+import { inkMid, panel } from "@/lib/term-ui";
+import { cn } from "@/lib/utils";
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  ShieldCheck,
+  TriangleAlert,
+} from "lucide-react";
+import { PauseReason } from "../../backend";
+import DefiKpis from "./DefiKpis";
+import MyOffers from "./MyOffers";
+import OfferBook from "./OfferBook";
+import TradeHistory from "./TradeHistory";
+import WalletTab from "./WalletTab";
+import { useDefiConfig, useIsProduction } from "./useDefi";
+
+const STEPS = [
+  {
+    title: "The seller locks the asset",
+    text: "An offer is published only after the seller's tokens are in escrow.",
+  },
+  {
+    title: "The buyer pays the seller directly",
+    text: "The payment goes straight from buyer to seller. It never sits in the escrow.",
+  },
+  {
+    title: "The escrow releases to the buyer",
+    text: "Right after the payment confirms. If a transfer gets no answer, it is retried with the same data until it passes.",
+  },
+];
+
+/** DeFi desk: trade GOLDAO and ICP directly with other holders. Route /defi. */
+export default function DefiPage() {
+  const { principalId } = useAuth();
+  const { data: config } = useDefiConfig();
+  const { data: isProduction } = useIsProduction(config?.productionCanister);
+
+  const notice = (() => {
+    if (!config) return null;
+    if (config.enforceCanister && isProduction === false) {
+      return "Preview mode: this is not the production app, so offers cannot be created or accepted here. You can browse.";
+    }
+    if (config.pause === PauseReason.admin) {
+      return "The desk is paused. Creating and accepting offers is off. Cancelling and refunds keep working.";
+    }
+    if (config.pause === PauseReason.badFee) {
+      return "The desk paused itself because a ledger changed its fee. Creating and accepting offers is off. Cancelling and refunds keep working.";
+    }
+    if (!config.ledgersChecked) {
+      return "The desk is not open yet. It opens after the ledgers are verified.";
+    }
+    return null;
+  })();
+
+  return (
+    <section className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10 lg:px-10">
+      <div className="-mb-4 sm:mb-0">
+        <PageHeader
+          tag="DeFi"
+          tagIcon={ArrowLeftRight}
+          title="DeFi"
+          description="Trade GOLDAO and ICP directly with other holders. Fixed price, no price impact, funds in escrow."
+        />
+      </div>
+
+      {notice && (
+        <output className="flex gap-2.5 rounded-lg border border-[rgba(245,158,11,0.25)] bg-[var(--term-warn-bg)] p-3 text-[13px] text-[color:var(--term-ink-mid)]">
+          <TriangleAlert
+            className="mt-0.5 size-4 shrink-0 text-[color:var(--term-warn)]"
+            aria-hidden="true"
+          />
+          <span>{notice}</span>
+        </output>
+      )}
+
+      <DefiKpis />
+
+      <Tabs defaultValue="market" className="gap-5">
+        <TabsList>
+          <TabsTrigger value="market" data-ocid="defi.tab.market">
+            Market
+          </TabsTrigger>
+          <TabsTrigger value="mine" data-ocid="defi.tab.mine">
+            My offers
+          </TabsTrigger>
+          <TabsTrigger value="history" data-ocid="defi.tab.history">
+            History
+          </TabsTrigger>
+          <TabsTrigger value="wallet" data-ocid="defi.tab.wallet">
+            Wallet
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="market" className="flex flex-col gap-5">
+          <OfferBook me={principalId} />
+          <details className={cn(panel, "group")}>
+            <summary
+              className={cn(
+                "flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium",
+                "text-[color:var(--term-ink)] [&::-webkit-details-marker]:hidden",
+              )}
+            >
+              How it works
+              <ChevronDown
+                className="size-4 transition-transform group-open:rotate-180"
+                aria-hidden="true"
+              />
+            </summary>
+            <div className="grid grid-cols-1 border-t border-[color:var(--term-border-faint)] md:grid-cols-3">
+              {STEPS.map((s, i) => (
+                <div
+                  key={s.title}
+                  className="flex gap-3 border-t border-[color:var(--term-border-faint)] p-4 first:border-t-0 md:border-l md:border-t-0 md:first:border-l-0"
+                >
+                  <span className="flex size-6 shrink-0 items-center justify-center rounded-full border border-[color:var(--term-gold)] font-mono text-xs text-[color:var(--term-gold)]">
+                    {i + 1}
+                  </span>
+                  <div>
+                    <b className="block text-sm font-semibold text-[color:var(--term-ink)]">
+                      {s.title}
+                    </b>
+                    <p
+                      className={cn("mt-0.5 text-[13px] leading-snug", inkMid)}
+                    >
+                      {s.text}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </details>
+          <p className="flex items-center justify-center gap-1.5 text-center font-mono text-[11px] text-[color:var(--term-ink-faint)]">
+            <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
+            Real GOLDAO and ICP. Each transfer pays the ledger fee of its token.
+          </p>
+        </TabsContent>
+
+        <TabsContent value="mine">
+          <MyOffers />
+        </TabsContent>
+
+        <TabsContent value="history">
+          <TradeHistory />
+        </TabsContent>
+
+        <TabsContent value="wallet">
+          <WalletTab />
+        </TabsContent>
+      </Tabs>
+    </section>
+  );
+}
