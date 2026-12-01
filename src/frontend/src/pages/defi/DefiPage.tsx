@@ -1,4 +1,5 @@
 import { PageHeader } from "@/components/common";
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/context/AuthContext";
 import { inkMid, panel } from "@/lib/term-ui";
@@ -6,16 +7,22 @@ import { cn } from "@/lib/utils";
 import {
   ArrowLeftRight,
   ChevronDown,
+  Plus,
   ShieldCheck,
   TriangleAlert,
 } from "lucide-react";
-import { PauseReason } from "../../backend";
+import { useState } from "react";
+import { type OfferView, PauseReason, Side } from "../../backend";
+import AcceptDialog from "./AcceptDialog";
+import CancelButton from "./CancelButton";
+import CreateOfferDialog from "./CreateOfferDialog";
 import DefiKpis from "./DefiKpis";
 import MyOffers from "./MyOffers";
 import OfferBook from "./OfferBook";
 import TradeHistory from "./TradeHistory";
 import WalletTab from "./WalletTab";
-import { useDefiConfig, useIsProduction } from "./useDefi";
+import { useDefiConfig, useIsProduction, useMyOffers } from "./useDefi";
+import { useAutoAdvance } from "./useDefiTrade";
 
 const STEPS = [
   {
@@ -34,9 +41,15 @@ const STEPS = [
 
 /** DeFi desk: trade GOLDAO and ICP directly with other holders. Route /defi. */
 export default function DefiPage() {
-  const { principalId } = useAuth();
+  const { principalId, isAuthenticated, login } = useAuth();
   const { data: config } = useDefiConfig();
-  const { data: isProduction } = useIsProduction(config?.productionCanister);
+  const { data: isProduction } = useIsProduction();
+  const { data: mine } = useMyOffers(isAuthenticated);
+  const [accepting, setAccepting] = useState<OfferView | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  // Own offers waiting on a transfer, or past their expiry, are pushed forward while the page is open.
+  useAutoAdvance(mine);
 
   const notice = (() => {
     if (!config) return null;
@@ -55,8 +68,31 @@ export default function DefiPage() {
     return null;
   })();
 
+  const closed = notice !== null;
+  const startCreate = () => (isAuthenticated ? setCreating(true) : login());
+
+  const takeButton = (o: OfferView) => (
+    <Button
+      size="sm"
+      disabled={closed}
+      onClick={() => (isAuthenticated ? setAccepting(o) : login())}
+      data-ocid="defi.offer.take"
+    >
+      {isAuthenticated
+        ? o.side === Side.sellGoldao
+          ? "Buy"
+          : "Sell"
+        : "Sign in"}
+    </Button>
+  );
+
+  const mineAction = (o: OfferView) =>
+    o.maker.toText() === principalId && o.status.__kind__ === "Open" ? (
+      <CancelButton offer={o} />
+    ) : null;
+
   return (
-    <section className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:gap-6 sm:px-6 sm:py-10 lg:px-10">
+    <section className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 pb-28 sm:gap-6 sm:px-6 sm:py-10 lg:px-10 sm:pb-28 md:pb-10">
       <div className="-mb-4 sm:mb-0">
         <PageHeader
           tag="DeFi"
@@ -75,6 +111,17 @@ export default function DefiPage() {
           <span>{notice}</span>
         </output>
       )}
+
+      <div className="hidden justify-end md:flex">
+        <Button
+          onClick={startCreate}
+          disabled={closed}
+          data-ocid="defi.create.open"
+        >
+          <Plus className="mr-1.5 size-4" aria-hidden="true" />
+          Create offer
+        </Button>
+      </div>
 
       <DefiKpis />
 
@@ -95,7 +142,7 @@ export default function DefiPage() {
         </TabsList>
 
         <TabsContent value="market" className="flex flex-col gap-5">
-          <OfferBook me={principalId} />
+          <OfferBook me={principalId} action={takeButton} />
           <details className={cn(panel, "group")}>
             <summary
               className={cn(
@@ -139,7 +186,7 @@ export default function DefiPage() {
         </TabsContent>
 
         <TabsContent value="mine">
-          <MyOffers />
+          <MyOffers action={mineAction} />
         </TabsContent>
 
         <TabsContent value="history">
@@ -150,6 +197,19 @@ export default function DefiPage() {
           <WalletTab />
         </TabsContent>
       </Tabs>
+
+      <Button
+        onClick={startCreate}
+        disabled={closed}
+        className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-30 rounded-full shadow-lg md:hidden"
+        data-ocid="defi.create.open.mobile"
+      >
+        <Plus className="mr-1.5 size-4" aria-hidden="true" />
+        Create offer
+      </Button>
+
+      <AcceptDialog offer={accepting} onClose={() => setAccepting(null)} />
+      <CreateOfferDialog open={creating} onClose={() => setCreating(false)} />
     </section>
   );
 }
