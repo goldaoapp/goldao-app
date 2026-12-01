@@ -1,0 +1,112 @@
+import { shortPrincipal } from "@/lib/common-format";
+import {
+  type Asset,
+  type Tone,
+  fmtAmount,
+  fmtMore,
+  statusInfo,
+} from "@/lib/defi-format";
+import { cn } from "@/lib/utils";
+import type { StatusView } from "../../backend";
+
+const TONES: Record<Tone, string> = {
+  good: "border-[color:var(--term-green-border)] bg-[var(--term-green-bg)] text-[color:var(--term-green)]",
+  warn: "border-transparent bg-[var(--term-warn-bg)] text-[color:var(--term-warn)]",
+  gold: "border-transparent bg-[var(--term-gold-soft)] text-[color:var(--term-gold)]",
+  mute: "border-[color:var(--term-border-faint)] bg-[var(--term-alt)] text-[color:var(--term-ink-faint)]",
+};
+
+export function Chip({
+  tone,
+  children,
+  title,
+}: {
+  tone: Tone;
+  children: React.ReactNode;
+  title?: string;
+}) {
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-px font-mono text-[11px]",
+        TONES[tone],
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function StatusChip({ status }: { status: StatusView }) {
+  const info = statusInfo(status);
+  return (
+    <Chip tone={info.tone} title={info.help}>
+      {info.label}
+    </Chip>
+  );
+}
+
+/**
+ * What the taker gains against swapping the same payment on ICPSwap.
+ * Positive reads as "more", so it is never mistaken for a higher price.
+ */
+export function DeltaChip({
+  delta,
+  swapOut,
+  asset,
+}: {
+  delta: number | null;
+  swapOut?: bigint | null;
+  asset?: Asset;
+}) {
+  if (delta === null) {
+    return (
+      <span
+        className="font-mono text-[11px] text-[color:var(--term-ink-faint)]"
+        title="No ICPSwap quote available right now"
+      >
+        n/a
+      </span>
+    );
+  }
+  const title =
+    swapOut && asset
+      ? `ICPSwap would give you ${fmtAmount(swapOut, asset)} ${asset} for the same payment, price impact included`
+      : "Compared with swapping the same payment on ICPSwap right now, price impact included";
+  return (
+    <Chip tone={delta > 0 ? "good" : "mute"} title={title}>
+      {fmtMore(delta)}
+    </Chip>
+  );
+}
+
+const LOGOS: Record<Asset, string> = {
+  GOLDAO: "/logos/goldao.png",
+  ICP: "/logos/icp.png",
+};
+
+export function TokenAmount({
+  asset,
+  amount,
+  className,
+}: {
+  asset: Asset;
+  amount: bigint;
+  className?: string;
+}) {
+  return (
+    <span className={cn("inline-flex items-center gap-1.5", className)}>
+      <img src={LOGOS[asset]} alt="" className="size-4 rounded-full" />
+      <span>{fmtAmount(amount, asset)}</span>
+      <span className="text-[color:var(--term-ink-faint)]">{asset}</span>
+    </span>
+  );
+}
+
+export function Who({ principal, me }: { principal: string; me: boolean }) {
+  if (me) {
+    return <span className="text-[color:var(--term-gold)]">You</span>;
+  }
+  return <span title={principal}>{shortPrincipal(principal)}</span>;
+}
