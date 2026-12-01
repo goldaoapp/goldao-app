@@ -6,6 +6,7 @@ const SELL_GOLDAO = "sellGoldao" as Side;
 const SELL_ICP = "sellIcp" as Side;
 import {
   activityLabel,
+  afterReleaseFee,
   cooldownMinutes,
   deltaVsSwap,
   fmtAmount,
@@ -13,6 +14,7 @@ import {
   fmtPrice,
   isPending,
   isTradable,
+  needsAdvance,
   priceOf,
   statusInfo,
   swapDirection,
@@ -151,5 +153,38 @@ describe("status", () => {
       (k) => statusInfo({ __kind__: k, [k]: null } as never).help,
     );
     for (const t of texts) expect(t.toLowerCase()).not.toContain("never");
+  });
+});
+
+describe("needsAdvance", () => {
+  it("is true for pending transfers and for an open offer past its expiry", () => {
+    const st = (k: string) => ({ __kind__: k, [k]: null }) as never;
+    for (const k of ["Creating", "Locked", "Paid", "Refunding"]) {
+      expect(needsAdvance(offer({ status: st(k) }), NOW)).toBe(true);
+    }
+    expect(
+      needsAdvance(
+        offer({ status: st("Open"), expiresAt: BigInt(NOW - 1) * NS }),
+        NOW,
+      ),
+    ).toBe(true);
+  });
+  it("is false for an open offer still in time and for closed offers", () => {
+    const st = (k: string) => ({ __kind__: k, [k]: null }) as never;
+    expect(
+      needsAdvance(
+        offer({ status: st("Open"), expiresAt: BigInt(NOW + 60_000) * NS }),
+        NOW,
+      ),
+    ).toBe(false);
+    expect(needsAdvance(offer({ status: st("Completed") }), NOW)).toBe(false);
+    expect(needsAdvance(offer({ status: st("NeedsReview") }), NOW)).toBe(false);
+  });
+});
+
+describe("afterReleaseFee", () => {
+  it("takes the fee off the amount and never goes below zero", () => {
+    expect(afterReleaseFee(1000n * E8S, 1_000_000_000n)).toBe(990n * E8S);
+    expect(afterReleaseFee(5n, 10n)).toBe(0n);
   });
 });
