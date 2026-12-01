@@ -140,8 +140,7 @@ export default function OfferBook({
       >
         Compared with swapping the same payment on ICPSwap right now, using
         ICPSwap's own quote for that exact amount, so price impact is included.
-        Network fees are not included on either side. Larger amounts usually
-        gain more.
+        Larger amounts usually gain more.
         {price ? ` ICPSwap price: ${fmtPrice(price)} ICP per GOLDAO.` : ""}
       </p>
     </div>
