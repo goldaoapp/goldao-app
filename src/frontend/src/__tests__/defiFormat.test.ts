@@ -1,0 +1,155 @@
+import { Principal } from "@icp-sdk/core/principal";
+import { describe, expect, it } from "vitest";
+import type { OfferView, Side } from "../backend";
+
+const SELL_GOLDAO = "sellGoldao" as Side;
+const SELL_ICP = "sellIcp" as Side;
+import {
+  activityLabel,
+  cooldownMinutes,
+  deltaVsSwap,
+  fmtAmount,
+  fmtMore,
+  fmtPrice,
+  isPending,
+  isTradable,
+  priceOf,
+  statusInfo,
+  swapDirection,
+  takerLegs,
+  timeLeft,
+} from "../lib/defi-format";
+
+const E8S = 100_000_000n;
+const NS = 1_000_000n;
+const NOW = 1_700_000_000_000;
+
+function offer(over: Partial<OfferView> = {}): OfferView {
+  return {
+    id: 1n,
+    maker: Principal.fromText("aaaaa-aa"),
+    status: { __kind__: "Open", Open: null },
+    askAmount: 260n * E8S,
+    expiresAt: BigInt(NOW + 3_600_000) * NS,
+    createdAt: BigInt(NOW) * NS,
+    side: SELL_GOLDAO,
+    sellAmount: 100_000n * E8S,
+    acceptAfter: 0n,
+    ...over,
+  };
+}
+
+describe("fmtAmount", () => {
+  it("rounds down, groups thousands and trims zeros", () => {
+    expect(fmtAmount(100_000n * E8S, "GOLDAO")).toBe("100,000");
+    expect(fmtAmount(12_345_678_999n, "GOLDAO")).toBe("123.45");
+    expect(fmtAmount(5n * E8S + 99_999n, "GOLDAO")).toBe("5");
+    expect(fmtAmount(10_000_000n, "ICP")).toBe("0.1");
+    expect(fmtAmount(123_456_789n, "ICP")).toBe("1.2345");
+    expect(fmtAmount(0n, "ICP")).toBe("0");
+  });
+});
+
+describe("offer maths", () => {
+  it("prices in ICP per GOLDAO whatever the side", () => {
+    expect(fmtPrice(priceOf(offer()))).toBe("0.00260");
+    const sellIcp = offer({
+      side: SELL_ICP,
+      sellAmount: 260n * E8S,
+      askAmount: 100_000n * E8S,
+    });
+    expect(fmtPrice(priceOf(sellIcp))).toBe("0.00260");
+  });
+
+  it("shows what the taker pays and gets", () => {
+    const buy = takerLegs(offer());
+    expect(buy.get).toEqual({ asset: "GOLDAO", amount: 100_000n * E8S });
+    expect(buy.pay).toEqual({ asset: "ICP", amount: 260n * E8S });
+    const sell = takerLegs(
+      offer({
+        side: SELL_ICP,
+        sellAmount: 260n * E8S,
+        askAmount: 100_000n * E8S,
+      }),
+    );
+    expect(sell.get.asset).toBe("ICP");
+    expect(sell.pay.asset).toBe("GOLDAO");
+  });
+
+  it("compares with the swap output", () => {
+    expect(deltaVsSwap(110n, 100n)).toBeCloseTo(10);
+    expect(deltaVsSwap(90n, 100n)).toBeCloseTo(-10);
+    expect(deltaVsSwap(100n, null)).toBeNull();
+    expect(deltaVsSwap(100n, 0n)).toBeNull();
+    expect(fmtMore(6.94)).toBe("+6.9% more");
+    expect(fmtMore(-3)).toBe("3.0% less");
+    expect(fmtMore(0.02)).toBe("same");
+    expect(fmtMore(-0.04)).toBe("same");
+  });
+
+  it("asks the pool in the right direction", () => {
+    expect(swapDirection("ICP")).toBe(true);
+    expect(swapDirection("GOLDAO")).toBe(false);
+  });
+});
+
+describe("time", () => {
+  it("formats the time left", () => {
+    const at = (ms: number) => BigInt(NOW + ms) * NS;
+    expect(timeLeft(at(-1000), NOW)).toBe("Expired");
+    expect(timeLeft(at(30_000), NOW)).toBe("1m");
+    expect(timeLeft(at(35 * 60_000), NOW)).toBe("35m");
+    expect(timeLeft(at(20 * 3_600_000), NOW)).toBe("20h");
+    expect(timeLeft(at((6 * 24 + 4) * 3_600_000), NOW)).toBe("6d 4h");
+  });
+
+  it("counts the waiting minutes after a failed accept", () => {
+    expect(cooldownMinutes(0n, NOW)).toBe(0);
+    expect(cooldownMinutes(BigInt(NOW - 1) * NS, NOW)).toBe(0);
+    expect(cooldownMinutes(BigInt(NOW + 61_000) * NS, NOW)).toBe(2);
+  });
+
+  it("only open, live, non waiting offers can be taken", () => {
+    expect(isTradable(offer(), NOW)).toBe(true);
+    expect(isTradable(offer({ expiresAt: BigInt(NOW - 1) * NS }), NOW)).toBe(
+      false,
+    );
+    expect(
+      isTradable(offer({ acceptAfter: BigInt(NOW + 5000) * NS }), NOW),
+    ).toBe(false);
+    expect(
+      isTradable(offer({ status: { __kind__: "Paid", Paid: null } }), NOW),
+    ).toBe(false);
+  });
+});
+
+describe("activity", () => {
+  it("labels known codes and tidies unknown ones", () => {
+    expect(activityLabel("accept_failed")).toBe("Accept failed");
+    expect(activityLabel("some_new_code")).toBe("Some new code");
+  });
+});
+
+describe("status", () => {
+  it("has a plain label for every status", () => {
+    const kinds = [
+      { __kind__: "Creating", Creating: null },
+      { __kind__: "Open", Open: null },
+      { __kind__: "Locked", Locked: null },
+      { __kind__: "Paid", Paid: null },
+      { __kind__: "Refunding", Refunding: null },
+    ] as const;
+    for (const s of kinds)
+      expect(statusInfo(s).label.length).toBeGreaterThan(0);
+    expect(statusInfo({ __kind__: "Paid", Paid: null }).label).toBe("Settling");
+    expect(isPending({ __kind__: "Paid", Paid: null })).toBe(true);
+    expect(isPending({ __kind__: "Open", Open: null })).toBe(false);
+  });
+
+  it("does not promise that funds are never at risk", () => {
+    const texts = ["Creating", "Locked", "Paid", "Refunding"].map(
+      (k) => statusInfo({ __kind__: k, [k]: null } as never).help,
+    );
+    for (const t of texts) expect(t.toLowerCase()).not.toContain("never");
+  });
+});
