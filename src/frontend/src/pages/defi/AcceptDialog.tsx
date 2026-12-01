@@ -1,0 +1,247 @@
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { AcceptStep } from "@/lib/defi-actions";
+import {
+  afterReleaseFee,
+  deltaVsSwap,
+  fmtAmount,
+  fmtPrice,
+  priceOf,
+  takerLegs,
+} from "@/lib/defi-format";
+import { SEND_FEE } from "@/lib/defi-wallet";
+import { inkFaint, inkMid } from "@/lib/term-ui";
+import { cn } from "@/lib/utils";
+import { Check } from "lucide-react";
+import { useState } from "react";
+import type { OfferView, StatusView } from "../../backend";
+import { Chip, DeltaChip, TokenAmount } from "./DefiBits";
+import TradeProgress from "./TradeProgress";
+import { useSwapQuotes } from "./useDefi";
+import { useAcceptOffer } from "./useDefiTrade";
+import { useWalletBalances } from "./useDefiWallet";
+
+const STEPS: Record<AcceptStep, number> = {
+  check: 0,
+  approve: 1,
+  recheck: 2,
+  accept: 3,
+};
+const STEP_LABELS = [
+  "Checking the offer",
+  "Authorizing the payment",
+  "Checking again",
+  "Paying",
+] as const;
+
+/** The payment went through when the desk is already releasing the escrow or has finished. */
+const isSettled = (s: StatusView) =>
+  s.__kind__ === "Paid" || s.__kind__ === "Completed";
+
+type Stage =
+  | { kind: "review" }
+  | { kind: "working"; step: number }
+  | { kind: "done"; settled: boolean }
+  | { kind: "failed"; message: string; unknown: boolean };
+
+/** Accept an offer: one panel with what you pay and get, one button, a progress bar. */
+export default function AcceptDialog({
+  offer,
+  onClose,
+}: {
+  offer: OfferView | null;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog open={offer !== null} onOpenChange={(o) => !o && onClose()}>
+      {offer && <Body offer={offer} onClose={onClose} />}
+    </Dialog>
+  );
+}
+
+function Body({
+  offer,
+  onClose,
+}: {
+  offer: OfferView;
+  onClose: () => void;
+}) {
+  // The offer as the person saw it when they opened the panel. The flow compares it with a fresh read.
+  const [seen] = useState(offer);
+  const [stage, setStage] = useState<Stage>({ kind: "review" });
+  const accept = useAcceptOffer();
+  const { data: balances } = useWalletBalances();
+  const [swapOut] = useSwapQuotes([seen]);
+
+  const { get, pay } = takerLegs(seen);
+  const payFee = SEND_FEE[pay.asset];
+  const net = afterReleaseFee(get.amount, SEND_FEE[get.asset]);
+  const delta = deltaVsSwap(get.amount, swapOut);
+  const have = balances?.[pay.asset];
+  const short = have !== undefined && have < pay.amount + payFee;
+  const busy = stage.kind === "working";
+
+  const confirm = async () => {
+    setStage({ kind: "working", step: 0 });
+    const result = await accept(
+      {
+        id: seen.id,
+        side: seen.side,
+        sellAmount: seen.sellAmount,
+        askAmount: seen.askAmount,
+      },
+      (s) => setStage({ kind: "working", step: STEPS[s] }),
+    );
+    setStage(
+      result.ok
+        ? { kind: "done", settled: isSettled(result.status) }
+        : {
+            kind: "failed",
+            message: result.message,
+            unknown: result.code === "unknown",
+          },
+    );
+  };
+
+  return (
+    <DialogContent
+      className="max-w-md"
+      showCloseButton={!busy}
+      onInteractOutside={(e) => busy && e.preventDefault()}
+      onEscapeKeyDown={(e) => busy && e.preventDefault()}
+    >
+      <DialogHeader>
+        <DialogTitle>
+          {stage.kind === "done"
+            ? "Done"
+            : `${get.asset === "GOLDAO" ? "Buy" : "Sell"} GOLDAO · offer #${seen.id}`}
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          Review and confirm this trade.
+        </DialogDescription>
+      </DialogHeader>
+
+      {stage.kind !== "done" && (
+        <div className="flex flex-col gap-4">
+          <dl className="flex flex-col gap-3 text-sm">
+            <Row label="You pay">
+              <TokenAmount asset={pay.asset} amount={pay.amount} />
+            </Row>
+            <Row label="You receive">
+              <TokenAmount asset={get.asset} amount={net} />
+            </Row>
+            <Row label="Price">
+              <span className="font-mono text-xs">
+                {fmtPrice(priceOf(seen))} ICP per GOLDAO
+              </span>
+            </Row>
+            <Row label="vs ICPSwap">
+              <DeltaChip delta={delta} swapOut={swapOut} asset={get.asset} />
+            </Row>
+            <div className="flex flex-col gap-1.5 border-t border-[color:var(--term-border-faint)] pt-3">
+              <Row label="Network fees, at most">
+                <span className={cn("font-mono text-xs", inkMid)}>
+                  {fmtAmount(payFee * 2n, pay.asset)} {pay.asset}
+                </span>
+              </Row>
+              <p className={cn("text-[11px] leading-snug", inkFaint)}>
+                One fee for the payment and one to authorize it, which is
+                skipped if you already have an authorization. The fee of{" "}
+                {get.asset} for releasing the escrow is already taken off what
+                you receive.
+              </p>
+              <Row label="Taken from your wallet, at most">
+                <span className="font-mono text-xs">
+                  {fmtAmount(pay.amount + payFee * 2n, pay.asset)} {pay.asset}
+                </span>
+              </Row>
+            </div>
+          </dl>
+
+          {short && (
+            <p role="alert" className="text-xs text-[color:var(--term-warn)]">
+              Not enough {pay.asset}. You have{" "}
+              {fmtAmount(have ?? 0n, pay.asset)} {pay.asset}.
+            </p>
+          )}
+
+          {busy && <TradeProgress steps={STEP_LABELS} current={stage.step} />}
+
+          {stage.kind === "failed" && (
+            <p role="alert" className="text-xs text-[color:var(--term-warn)]">
+              {stage.message}
+            </p>
+          )}
+
+          <p className={cn("text-xs", inkMid)}>
+            The offer is checked again just before you pay. If anything changed,
+            nothing is paid.
+          </p>
+
+          <div className="flex justify-end gap-2">
+            {stage.kind === "failed" && stage.unknown ? (
+              <Button onClick={onClose}>Close</Button>
+            ) : (
+              <>
+                <Button variant="outline" disabled={busy} onClick={onClose}>
+                  Cancel
+                </Button>
+                <Button
+                  disabled={busy || short}
+                  onClick={() => void confirm()}
+                  data-ocid="defi.accept.confirm"
+                >
+                  {busy ? "Working…" : "Confirm and pay"}
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {stage.kind === "done" && (
+        <div className="flex flex-col gap-4">
+          <p className="flex items-center gap-2 text-sm">
+            <Chip tone={stage.settled ? "good" : "warn"}>
+              <Check className="size-3" aria-hidden="true" />{" "}
+              {stage.settled ? "Paid" : "Pending"}
+            </Chip>
+            <span>
+              {stage.settled
+                ? "Your payment was sent."
+                : "The payment is not confirmed yet."}
+            </span>
+          </p>
+          <p className={cn("text-xs", inkMid)}>
+            {stage.settled
+              ? `The ${get.asset} is released to your wallet within seconds. If it takes longer it is retried automatically.`
+              : "The desk keeps retrying until the ledger answers. Nothing is lost or paid twice."}{" "}
+            You can follow it in My offers.
+          </p>
+          <Button onClick={onClose}>Close</Button>
+        </div>
+      )}
+    </DialogContent>
+  );
+}
+
+function Row({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <dt className={cn("font-mono text-[11px]", inkFaint)}>{label}</dt>
+      <dd className="font-mono">{children}</dd>
+    </div>
+  );
+}
