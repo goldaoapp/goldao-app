@@ -141,6 +141,9 @@ function Body({
                 {fmtPrice(priceOf(seen))} ICP per GOLDAO
               </span>
             </Row>
+            <Row label="Swap fee">
+              <span className="font-mono text-xs">Waived</span>
+            </Row>
             <Row label="vs ICPSwap">
               <DeltaChip delta={delta} swapOut={swapOut} asset={get.asset} />
             </Row>
