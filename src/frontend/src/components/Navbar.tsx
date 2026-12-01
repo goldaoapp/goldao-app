@@ -1,9 +1,11 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
+  ArrowLeftRight,
   BookOpen,
   ChevronLeft,
   ChevronRight,
+  Ellipsis,
   FileText,
   Gamepad2,
   Gavel,
@@ -38,6 +40,7 @@ const ALL_NAV_ITEMS: NavItem[] = [
   { label: "Rewards", to: "/rewards", icon: Gift, ocid: "nav.rewards" },
   { label: "Events", to: "/events", icon: Activity, ocid: "nav.events" },
   { label: "GameFi", to: "/gamefi", icon: Gamepad2, ocid: "nav.gamefi" },
+  { label: "DeFi", to: "/defi", icon: ArrowLeftRight, ocid: "nav.defi" },
   {
     label: "Fair Value",
     to: "/fair-value",
@@ -59,8 +62,14 @@ const HIDDEN_PATHS = new Set(["/proposals", "/news"]);
 
 const NAV_ITEMS = ALL_NAV_ITEMS.filter((i) => !HIDDEN_PATHS.has(i.to));
 
-// Mobile bottom bar shows every visible module (6 fit on a 360 px phone).
-const MOBILE_TABS: NavItem[] = NAV_ITEMS;
+// Mobile bottom bar: the main modules plus a "More" button with the rest (6 + More fit on 360 px).
+const MOBILE_MORE_PATHS = new Set(["/gamefi", "/documentation"]);
+const MOBILE_TABS: NavItem[] = NAV_ITEMS.filter(
+  (i) => !MOBILE_MORE_PATHS.has(i.to),
+);
+const MOBILE_MORE: NavItem[] = NAV_ITEMS.filter((i) =>
+  MOBILE_MORE_PATHS.has(i.to),
+);
 
 function isActive(currentPath: string, to: string): boolean {
   if (to === "/") return currentPath === "/";
@@ -351,9 +360,11 @@ function MobileAuth() {
   );
 }
 
-/* ─── Mobile bottom tab bar: every module, no "More" ─── */
+/* ─── Mobile bottom tab bar: main modules and a "More" menu ─── */
 export function MobileTabBar() {
   const { location } = useRouterState();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreActive = MOBILE_MORE.some((i) => isActive(location.pathname, i.to));
 
   return (
     <nav
@@ -361,7 +372,7 @@ export function MobileTabBar() {
       aria-label="Mobile navigation"
       className="fixed inset-x-0 bottom-0 z-40 grid border-t border-[color:var(--term-border)] bg-card/95 px-1 pb-[max(env(safe-area-inset-bottom,0px),0.5rem)] pt-2 backdrop-blur-md md:hidden"
       style={{
-        gridTemplateColumns: `repeat(${MOBILE_TABS.length}, minmax(0, 1fr))`,
+        gridTemplateColumns: `repeat(${MOBILE_TABS.length + 1}, minmax(0, 1fr))`,
       }}
     >
       {MOBILE_TABS.map((item) => {
@@ -393,6 +404,68 @@ export function MobileTabBar() {
           </Link>
         );
       })}
+      <div className="relative flex min-w-0 flex-col items-stretch">
+        <button
+          type="button"
+          onClick={() => setMoreOpen((v) => !v)}
+          aria-expanded={moreOpen}
+          aria-haspopup="menu"
+          data-ocid="mobile.nav.more"
+          className={cn(
+            "flex min-w-0 flex-col items-center gap-1 rounded-md py-1 outline-none transition-colors",
+            moreActive || moreOpen
+              ? "text-[color:var(--term-gold)]"
+              : "text-[color:var(--term-ink-mid)]",
+          )}
+        >
+          <Ellipsis className="size-5" aria-hidden="true" />
+          <span className="w-full truncate text-center text-[9.5px] font-medium leading-none">
+            More
+          </span>
+          <span
+            className={cn(
+              "h-0.5 w-5 rounded-full",
+              moreActive ? "bg-[var(--term-gold)]" : "bg-transparent",
+            )}
+          />
+        </button>
+        {moreOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setMoreOpen(false)}
+              onKeyDown={() => {}}
+              role="presentation"
+            />
+            <div
+              role="menu"
+              className="absolute bottom-full right-0 z-50 mb-2 min-w-[160px] rounded-lg border border-border bg-card/95 py-1 shadow-lg backdrop-blur-md"
+            >
+              {MOBILE_MORE.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    role="menuitem"
+                    onClick={() => setMoreOpen(false)}
+                    data-ocid={`mobile.${item.ocid}`}
+                    className={cn(
+                      "flex items-center gap-2.5 px-4 py-2.5 text-[13px] font-medium",
+                      isActive(location.pathname, item.to)
+                        ? "text-[color:var(--term-gold)]"
+                        : "text-[color:var(--term-ink-mid)]",
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
+                    {item.label}
+                  </Link>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </div>
     </nav>
   );
 }
