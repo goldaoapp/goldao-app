@@ -3,9 +3,12 @@
 // the page state says. The network calls are passed in, so the rules can be tested alone.
 
 import type { DefiConfig, OfferView, Side, StatusView } from "../backend";
-import { type Asset, takerLegs } from "./defi-format";
+import { type Asset, fmtAmount, takerLegs } from "./defi-format";
 import { SEND_FEE, checkRecipient } from "./defi-wallet";
 import { GOLDAO_LEDGER, ICP_LEDGER, TransferUnknown } from "./goldao-ledger";
+
+/** The production canister. Offers are made and accepted only there. Fixed in the code on purpose. */
+export const DEFI_CANISTER = "epksw-wiaaa-aaaad-agwna-cai";
 
 /** Spender account of the desk: the label "DEFI" followed by zeros. Same bytes as the backend. */
 export const DEFI_SPENDER_SUB: Uint8Array = (() => {
@@ -19,6 +22,9 @@ const MIN_LIFE_MS = 90_000;
 
 /** The authorization for a payment ends by itself after this long, used or not. */
 export const APPROVE_TTL_MS = 5 * 60_000;
+
+/** An existing authorization that ends sooner than this is replaced instead of reused. */
+export const ALLOWANCE_MIN_LIFE_MS = 2 * 60_000;
 
 export type Failure = { ok: false; code: string; message: string };
 export type Pass = { ok: true };
@@ -43,14 +49,24 @@ export function checkConfig(
   config: DefiConfig,
   isProduction: boolean,
 ): Pass | Failure {
-  if (config.enforceCanister && !isProduction) {
-    return fail("preview", "Offers cannot be accepted in preview mode.");
+  // The spender is the production canister, so any other deployment is refused whatever it reports.
+  if (!isProduction) {
+    return fail(
+      "preview",
+      "Offers cannot be made or accepted in preview mode.",
+    );
   }
   if ((config.pause as string) !== "none") {
     return fail("paused", "The desk is paused. Try again later.");
   }
   if (!config.ledgersChecked) {
     return fail("closed", "The desk is not open yet.");
+  }
+  if (config.productionCanister !== DEFI_CANISTER) {
+    return fail(
+      "config",
+      "The desk settings do not match this app. Reload the page.",
+    );
   }
   if (
     config.goldaoLedger !== GOLDAO_LEDGER ||
@@ -136,6 +152,18 @@ const clean = (e: unknown): string => {
   return text.length > 200 ? `${text.slice(0, 200)}…` : text;
 };
 
+/** The last call was sent but no answer came back: it may have gone through. */
+const unknownOutcome = (me: string, e: unknown): Failure => {
+  unsure.add(me);
+  return fail(
+    "unknown",
+    `The result could not be confirmed (${clean(e)}). Check My offers and your balance, then reload the page before trying again.`,
+  );
+};
+
+const UNSURE_MESSAGE =
+  "A previous operation could not be confirmed. Check My offers and your balance, then reload the page before continuing.";
+
 async function gate(
   deps: AcceptDeps,
   seen: SeenOffer,
@@ -151,21 +179,23 @@ async function gate(
 }
 
 /**
- * Accepts an offer. Before the person's tokens are authorized, and again right before the desk is
- * asked to take them, the offer, the desk settings, the balance and the authorization are read
- * again. Nothing is approved or sent when any of them does not hold.
+ * Accepts an offer. Before anything is authorized the offer, the desk settings, the balance and
+ * the authorization are read. Right before the desk is asked to take the payment, the balance and
+ * the authorization are read again from the ledger. Nothing is sent when any of them does not hold.
  */
 export async function runAccept(
   deps: AcceptDeps,
   seen: SeenOffer,
-): Promise<Pass | Failure> {
+): Promise<{ ok: true; status: StatusView } | Failure> {
   if (busyWallets.has(deps.me)) {
     return fail(
       "busy",
       "Another operation is in progress. Wait for it to finish.",
     );
   }
+  if (unsure.has(deps.me)) return fail("unsure", UNSURE_MESSAGE);
   busyWallets.add(deps.me);
+  let reachedFinalCall = false;
   try {
     const { pay } = takerLegs(seen);
     const fee = SEND_FEE[pay.asset];
@@ -192,9 +222,8 @@ export async function runAccept(
       await deps.approve(pay.asset, need, APPROVE_TTL_MS);
     }
 
+    // Only the ledger is read again: its answers are verified. The desk repeats its own checks.
     deps.onStep?.("recheck");
-    const second = await gate(deps, seen);
-    if (!second.ok) return second;
     const [balance2, allowance2] = await Promise.all([
       deps.readBalance(pay.asset),
       deps.readAllowance(pay.asset),
@@ -210,11 +239,14 @@ export async function runAccept(
     }
 
     deps.onStep?.("accept");
+    reachedFinalCall = true;
     const res = await deps.accept(seen.id, seen.sellAmount, seen.askAmount);
     if (!res.ok) return fail("rejected", clean(res.err));
-    return { ok: true };
+    return { ok: true, status: res.status };
   } catch (e) {
-    return fail("error", clean(e));
+    return reachedFinalCall
+      ? unknownOutcome(deps.me, e)
+      : fail("error", clean(e));
   } finally {
     busyWallets.delete(deps.me);
   }
@@ -243,10 +275,7 @@ export async function runSend(
     );
   }
   if (unsure.has(deps.me)) {
-    return fail(
-      "unsure",
-      "A previous transfer could not be confirmed. Check your balance and reload the page before sending again.",
-    );
+    return fail("unsure", UNSURE_MESSAGE);
   }
   busyWallets.add(deps.me);
   try {
@@ -269,4 +298,137 @@ export async function runSend(
   } finally {
     busyWallets.delete(deps.me);
   }
+}
+
+export type CreateStep = "check" | "approve" | "recheck" | "create";
+
+export type CreateInput = Pick<
+  OfferView,
+  "side" | "sellAmount" | "askAmount"
+> & {
+  expiresInSeconds: bigint;
+};
+
+export type CreateDeps = {
+  me: string;
+  isProduction: () => Promise<boolean>;
+  readConfig: () => Promise<DefiConfig>;
+  readBalance: (asset: Asset) => Promise<bigint>;
+  readAllowance: (asset: Asset) => Promise<bigint>;
+  approve: (asset: Asset, amount: bigint, ttlMs: number) => Promise<void>;
+  create: (
+    input: CreateInput,
+  ) => Promise<{ ok: true; id: bigint } | { ok: false; err: string }>;
+  onStep?: (step: CreateStep) => void;
+};
+
+/** Why these terms cannot be published, or null when they are inside the limits of the desk. */
+export function termsProblem(
+  config: DefiConfig,
+  input: CreateInput,
+): string | null {
+  const { get: sell, pay: ask } = takerLegs(input);
+  const range = (asset: Asset) =>
+    asset === "GOLDAO"
+      ? { min: config.goldaoMin, max: config.goldaoMax }
+      : { min: config.icpMin, max: config.icpMax };
+  const s = range(sell.asset);
+  const a = range(ask.asset);
+  if (input.sellAmount < s.min || input.sellAmount > s.max) {
+    return `You can offer between ${fmtAmount(s.min, sell.asset)} and ${fmtAmount(s.max, sell.asset)} ${sell.asset}.`;
+  }
+  if (input.askAmount < a.min || input.askAmount > a.max) {
+    return `You can ask between ${fmtAmount(a.min, ask.asset)} and ${fmtAmount(a.max, ask.asset)} ${ask.asset}.`;
+  }
+  const lifeNs = input.expiresInSeconds * 1_000_000_000n;
+  if (lifeNs < config.minExpiryNs || lifeNs > config.maxExpiryNs) {
+    return "Choose another expiry time.";
+  }
+  return null;
+}
+
+/**
+ * Publishes an offer. The tokens to sell are authorized for exactly the amount plus the fee, then
+ * the desk moves them into escrow. Balance and authorization are read again from the ledger between
+ * the two steps.
+ */
+export async function runCreate(
+  deps: CreateDeps,
+  input: CreateInput,
+): Promise<{ ok: true; id: bigint } | Failure> {
+  if (busyWallets.has(deps.me)) {
+    return fail(
+      "busy",
+      "Another operation is in progress. Wait for it to finish.",
+    );
+  }
+  if (unsure.has(deps.me)) return fail("unsure", UNSURE_MESSAGE);
+  busyWallets.add(deps.me);
+  let reachedFinalCall = false;
+  try {
+    const { get: sell } = takerLegs(input);
+    const fee = SEND_FEE[sell.asset];
+    const need = input.sellAmount + fee;
+
+    deps.onStep?.("check");
+    const first = await createGate(deps, input);
+    if (!first.ok) return first;
+    const [balance, allowance] = await Promise.all([
+      deps.readBalance(sell.asset),
+      deps.readAllowance(sell.asset),
+    ]);
+    const approveFee = allowance >= need ? 0n : fee;
+    if (balance < need + approveFee) {
+      return fail(
+        "funds",
+        `Not enough ${sell.asset}. You need the amount plus the network fees.`,
+      );
+    }
+
+    if (allowance < need) {
+      deps.onStep?.("approve");
+      await deps.approve(sell.asset, need, APPROVE_TTL_MS);
+    }
+
+    deps.onStep?.("recheck");
+    const [balance2, allowance2] = await Promise.all([
+      deps.readBalance(sell.asset),
+      deps.readAllowance(sell.asset),
+    ]);
+    if (allowance2 < need) {
+      return fail(
+        "allowance",
+        "The authorization is missing. Nothing was locked.",
+      );
+    }
+    if (balance2 < need) {
+      return fail("funds", `Not enough ${sell.asset} to lock the offer.`);
+    }
+
+    deps.onStep?.("create");
+    reachedFinalCall = true;
+    const res = await deps.create(input);
+    if (!res.ok) return fail("rejected", clean(res.err));
+    return { ok: true, id: res.id };
+  } catch (e) {
+    return reachedFinalCall
+      ? unknownOutcome(deps.me, e)
+      : fail("error", clean(e));
+  } finally {
+    busyWallets.delete(deps.me);
+  }
+}
+
+async function createGate(
+  deps: CreateDeps,
+  input: CreateInput,
+): Promise<Pass | Failure> {
+  const [config, prod] = await Promise.all([
+    deps.readConfig(),
+    deps.isProduction(),
+  ]);
+  const c = checkConfig(config, prod);
+  if (!c.ok) return c;
+  const problem = termsProblem(config, input);
+  return problem ? fail("terms", problem) : { ok: true };
 }
