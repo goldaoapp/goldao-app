@@ -12,8 +12,10 @@ import {
   fmtAmount,
   fmtMore,
   fmtPrice,
+  icpBlockUrl,
   isPending,
   isTradable,
+  isUnbounded,
   needsAdvance,
   priceOf,
   statusInfo,
@@ -186,5 +188,22 @@ describe("afterReleaseFee", () => {
   it("takes the fee off the amount and never goes below zero", () => {
     expect(afterReleaseFee(1000n * E8S, 1_000_000_000n)).toBe(990n * E8S);
     expect(afterReleaseFee(5n, 10n)).toBe(0n);
+  });
+});
+
+describe("no expiry, no maximum and explorer link", () => {
+  it("shows an offer that expires in a century as having no expiry", () => {
+    const far = BigInt(NOW + 100 * 365 * 86_400_000) * NS;
+    expect(timeLeft(far, NOW)).toBe("No expiry");
+    expect(timeLeft(BigInt(NOW + 3_600_000) * NS, NOW)).toBe("1h");
+  });
+  it("tells a huge maximum from a real one", () => {
+    expect(isUnbounded(10n ** 20n)).toBe(true);
+    expect(isUnbounded(5_000n * E8S)).toBe(false);
+  });
+  it("builds the official explorer link from the block index", () => {
+    expect(icpBlockUrl(40829189n)).toBe(
+      "https://dashboard.internetcomputer.org/tokens/tx/40829189",
+    );
   });
 });
