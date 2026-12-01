@@ -185,6 +185,17 @@ export function isPending(s: StatusView): boolean {
   );
 }
 
+/** Own offers that need a push: a transfer still pending, or an open offer past its expiry. */
+export function needsAdvance(o: OfferView, nowMs: number): boolean {
+  if (isPending(o.status)) return true;
+  return o.status.__kind__ === "Open" && nsToMs(o.expiresAt) <= nowMs;
+}
+
+/** What the destination receives from an escrow release or refund: the amount minus the ledger fee. */
+export function afterReleaseFee(amount: bigint, fee: bigint): bigint {
+  return amount > fee ? amount - fee : 0n;
+}
+
 /** Operation log codes written by the backend, as short labels. */
 export function activityLabel(code: string): string {
   switch (code) {
