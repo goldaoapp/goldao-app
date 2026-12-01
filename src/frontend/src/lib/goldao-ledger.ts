@@ -536,6 +536,14 @@ async function approveOn(
     throw e;
   }
   if ("Err" in res) {
+    // The expiry is computed from the clock of this device. A clock that is behind makes the
+    // ledger refuse an authorization that is already over, or refuse it as too old.
+    const code = Object.keys(res.Err)[0];
+    if (code === "Expired" || code === "TooOld" || code === "CreatedInFuture") {
+      throw new Error(
+        "The authorization was rejected. Check that the date and time of your device are correct.",
+      );
+    }
     throw new Error("The authorization was rejected by the ledger.");
   }
 }
