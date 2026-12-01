@@ -7,6 +7,7 @@ import {
 
 import Layout from "@/components/Layout";
 import AdminPage from "@/pages/admin/AdminPage";
+import DefiPage from "@/pages/defi/DefiPage";
 import DocumentationPage from "@/pages/documentation/DocumentationPage";
 import EventsPage from "@/pages/events/EventsPage";
 import FairValuePage from "@/pages/fair-value/FairValuePage";
@@ -83,6 +84,12 @@ const gameRoute = createRoute({
   component: GamePage,
 });
 
+const defiRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/defi",
+  component: DefiPage,
+});
+
 // Old URL of the mine, kept so existing links keep working.
 const legacyGameRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -116,6 +123,7 @@ const routeTree = rootRoute.addChildren([
   newsRoute,
   gamefiRoute,
   gameRoute,
+  defiRoute,
   legacyGameRoute,
   adminRoute,
   gldtRoute,
