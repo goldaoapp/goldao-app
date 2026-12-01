@@ -636,3 +636,42 @@ describe("production only", () => {
     expect(calls).toEqual([]);
   });
 });
+
+describe("side, limits and expiry", () => {
+  it("sends the side the person saw to the desk", async () => {
+    let got: unknown[] = [];
+    const { d } = deps({
+      accept: async (...args) => {
+        got = args;
+        return { ok: true, status: { __kind__: "Paid", Paid: null } as never };
+      },
+    });
+    await runAccept(d, seen);
+    expect(got).toEqual([7n, "sellGoldao", seen.sellAmount, seen.askAmount]);
+  });
+
+  it("accepts an offer without expiry and shows only the minimum when there is no maximum", () => {
+    const open = config({
+      goldaoMax: 10n ** 20n,
+      icpMax: 10n ** 20n,
+      goldaoMin: 100n * E8S,
+    });
+    expect(termsProblem(open, { ...terms, expiresInSeconds: 0n })).toBeNull();
+    expect(termsProblem(open, { ...terms, sellAmount: 99n * E8S })).toBe(
+      "You can offer at least 100 GOLDAO.",
+    );
+    expect(
+      termsProblem(open, { ...terms, sellAmount: 5_000_000n * E8S }),
+    ).toBeNull();
+  });
+
+  it("creates an offer without expiry", async () => {
+    const { d, calls } = createDeps();
+    expect(
+      await runCreate(d, { ...terms, expiresInSeconds: 0n }),
+    ).toMatchObject({
+      ok: true,
+    });
+    expect(calls).toContain("create");
+  });
+});
