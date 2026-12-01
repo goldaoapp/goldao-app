@@ -101,6 +101,7 @@ export function nsToMs(ns: bigint): number {
 /** "6d 4h", "20h", "35m" or "Expired". */
 export function timeLeft(expiresAtNs: bigint, nowMs: number): string {
   const ms = nsToMs(expiresAtNs) - nowMs;
+  if (ms > NO_EXPIRY_FROM_MS) return "No expiry";
   if (ms <= 0) return "Expired";
   const minutes = Math.floor(ms / 60_000);
   const days = Math.floor(minutes / 1440);
@@ -109,6 +110,16 @@ export function timeLeft(expiresAtNs: bigint, nowMs: number): string {
   if (hours > 0) return `${hours}h`;
   return `${Math.max(1, minutes)}m`;
 }
+
+/** An offer that expires further away than this was published without an expiry. */
+const NO_EXPIRY_FROM_MS = 10 * 365 * 86_400_000;
+
+/** A limit this large means the desk has no maximum. */
+export const isUnbounded = (max: bigint): boolean => max >= 10n ** 18n;
+
+/** Official explorer page of one ICP ledger block. */
+export const icpBlockUrl = (block: bigint): string =>
+  `https://dashboard.internetcomputer.org/tokens/tx/${block.toString()}`;
 
 /** Minutes left of the waiting time after a failed accept, or 0 when there is none. */
 export function cooldownMinutes(acceptAfterNs: bigint, nowMs: number): number {
