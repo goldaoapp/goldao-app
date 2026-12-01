@@ -1,0 +1,138 @@
+import { Principal } from "@icp-sdk/core/principal";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OfferView, Side } from "../../backend";
+import AcceptDialog from "./AcceptDialog";
+
+const accept = vi.fn();
+let balances: Record<string, bigint> | undefined;
+vi.mock("./useDefiTrade", () => ({ useAcceptOffer: () => accept }));
+vi.mock("./useDefi", () => ({ useSwapQuotes: () => [93_500n * 100_000_000n] }));
+vi.mock("./useDefiWallet", () => ({
+  useWalletBalances: () => ({ data: balances }),
+}));
+
+const E8S = 100_000_000n;
+const offer: OfferView = {
+  id: 41n,
+  maker: Principal.fromText("aaaaa-aa"),
+  status: { __kind__: "Open", Open: null },
+  askAmount: 260n * E8S,
+  expiresAt: 0n,
+  createdAt: 0n,
+  side: "sellGoldao" as Side,
+  sellAmount: 100_000n * E8S,
+  acceptAfter: 0n,
+};
+
+beforeEach(() => {
+  accept.mockReset();
+  balances = { GOLDAO: 0n, ICP: 500n * E8S };
+});
+afterEach(cleanup);
+
+const open = () => render(<AcceptDialog offer={offer} onClose={() => {}} />);
+
+describe("AcceptDialog", () => {
+  it("shows the payment, the fees and what arrives after the release fee", () => {
+    open();
+    expect(screen.getByText("You pay")).toBeTruthy();
+    expect(screen.getByText("260")).toBeTruthy();
+    // 100,000 GOLDAO offered, the 10 GOLDAO release fee is already taken off.
+    expect(screen.getByText("99,990")).toBeTruthy();
+    expect(screen.getByText("Network fees, at most")).toBeTruthy();
+    expect(screen.getByText("260.0002 ICP")).toBeTruthy();
+  });
+
+  it("blocks the button when the wallet cannot cover the payment and a fee", () => {
+    balances = { GOLDAO: 0n, ICP: 100n * E8S };
+    open();
+    expect(screen.getByRole("alert").textContent).toContain("Not enough ICP");
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Confirm and pay",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
+  it("sends exactly the offer the person saw and ends with a clear result", async () => {
+    accept.mockResolvedValue({
+      ok: true,
+      status: { __kind__: "Completed" },
+    });
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    await waitFor(() =>
+      expect(screen.getByText("Your payment was sent.")).toBeTruthy(),
+    );
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(accept.mock.calls[0][0]).toEqual({
+      id: 41n,
+      side: "sellGoldao",
+      sellAmount: 100_000n * E8S,
+      askAmount: 260n * E8S,
+    });
+  });
+
+  it("shows the reason when the flow stops, and lets the person try again", async () => {
+    accept.mockResolvedValue({
+      ok: false,
+      code: "changed",
+      message: "This offer changed. Review it again.",
+    });
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("This offer changed. Review it again."),
+      ).toBeTruthy(),
+    );
+    expect(
+      screen.getByRole("button", { name: "Confirm and pay" }),
+    ).toBeTruthy();
+  });
+
+  it("offers only Close when the result of the payment is not known", async () => {
+    accept.mockResolvedValue({
+      ok: false,
+      code: "unknown",
+      message: "The result could not be confirmed.",
+    });
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("The result could not be confirmed."),
+      ).toBeTruthy(),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Confirm and pay" }),
+    ).toBeNull();
+    expect(
+      screen.getAllByRole("button", { name: "Close" }).length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("does not claim the payment when the desk answered with a pending state", async () => {
+    accept.mockResolvedValue({
+      ok: true,
+      status: { __kind__: "Locked", Locked: null },
+    });
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("The payment is not confirmed yet."),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText("Your payment was sent.")).toBeNull();
+  });
+});
