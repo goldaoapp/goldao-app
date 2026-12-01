@@ -17,6 +17,7 @@ import {
   afterReleaseFee,
   fmtAmount,
   fmtPrice,
+  isUnbounded,
   priceOf,
 } from "@/lib/defi-format";
 import {
@@ -29,7 +30,7 @@ import { inkFaint, inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import { Check } from "lucide-react";
 import { useState } from "react";
-import type { Side } from "../../backend";
+import type { DefiConfig, Side } from "../../backend";
 import { Chip, TokenAmount } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
 import { useDefiConfig, useSwapPrice } from "./useDefi";
@@ -41,11 +42,21 @@ const SELL_GOLDAO = "sellGoldao" as Side;
 const SELL_ICP = "sellIcp" as Side;
 
 const DAY = 86_400;
+// Zero seconds means the offer does not expire. It stays open until it sells or is cancelled.
 const EXPIRIES = [
-  { label: "1 day", seconds: DAY },
+  { label: "No expiry", seconds: 0 },
   { label: "7 days", seconds: 7 * DAY },
   { label: "30 days", seconds: 30 * DAY },
 ] as const;
+
+/** The limits of one asset as text. Without a maximum only the minimum is shown. */
+function rangeText(config: DefiConfig, asset: Asset): string {
+  const min = asset === "GOLDAO" ? config.goldaoMin : config.icpMin;
+  const max = asset === "GOLDAO" ? config.goldaoMax : config.icpMax;
+  return isUnbounded(max)
+    ? `min ${fmtAmount(min, asset)} ${asset}`
+    : `${fmtAmount(min, asset)} - ${fmtAmount(max, asset)} ${asset}`;
+}
 
 const STEPS: Record<CreateStep, number> = {
   check: 0,
@@ -85,7 +96,7 @@ function Body({ onClose }: { onClose: () => void }) {
   const [side, setSide] = useState<Side>(SELL_GOLDAO);
   const [sellText, setSellText] = useState("");
   const [askText, setAskText] = useState("");
-  const [seconds, setSeconds] = useState<number>(7 * DAY);
+  const [seconds, setSeconds] = useState<number>(0);
   const [error, setError] = useState("");
   const [stage, setStage] = useState<Stage>({ kind: "form" });
   const create = useCreateOffer();
@@ -158,6 +169,7 @@ function Body({ onClose }: { onClose: () => void }) {
   const expiries = EXPIRIES.filter(
     (e) =>
       !config ||
+      e.seconds === 0 ||
       (BigInt(e.seconds) * 1_000_000_000n >= config.minExpiryNs &&
         BigInt(e.seconds) * 1_000_000_000n <= config.maxExpiryNs),
   );
@@ -230,13 +242,7 @@ function Body({ onClose }: { onClose: () => void }) {
                 disabled={busy || maxSell <= 0n}
                 className="font-mono text-[11px] text-[color:var(--term-gold)] hover:underline disabled:opacity-40"
                 onClick={() => {
-                  const cap =
-                    config === undefined
-                      ? maxSell
-                      : sellAsset === "GOLDAO"
-                        ? config.goldaoMax
-                        : config.icpMax;
-                  setSellText(fmtExact(maxSell < cap ? maxSell : cap));
+                  setSellText(fmtExact(maxSell));
                   setError("");
                 }}
               >
@@ -296,27 +302,8 @@ function Body({ onClose }: { onClose: () => void }) {
             ) : null}
             {config && (
               <span>
-                Limits:{" "}
-                {fmtAmount(
-                  sellAsset === "GOLDAO" ? config.goldaoMin : config.icpMin,
-                  sellAsset,
-                )}
-                {" - "}
-                {fmtAmount(
-                  sellAsset === "GOLDAO" ? config.goldaoMax : config.icpMax,
-                  sellAsset,
-                )}{" "}
-                {sellAsset} sold,{" "}
-                {fmtAmount(
-                  askAsset === "GOLDAO" ? config.goldaoMin : config.icpMin,
-                  askAsset,
-                )}
-                {" - "}
-                {fmtAmount(
-                  askAsset === "GOLDAO" ? config.goldaoMax : config.icpMax,
-                  askAsset,
-                )}{" "}
-                {askAsset} asked
+                {rangeText(config, sellAsset)} sold,{" "}
+                {rangeText(config, askAsset)} asked
               </span>
             )}
           </div>
