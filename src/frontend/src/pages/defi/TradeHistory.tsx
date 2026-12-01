@@ -1,7 +1,12 @@
 import { EmptyState } from "@/components/common";
 import { useAuth } from "@/context/AuthContext";
 import { shortPrincipal } from "@/lib/common-format";
-import { activityLabel, fmtDateNs, fmtPrice } from "@/lib/defi-format";
+import {
+  activityLabel,
+  fmtDateNs,
+  fmtPrice,
+  icpBlockUrl,
+} from "@/lib/defi-format";
 import {
   eyebrow,
   gold,
@@ -13,6 +18,7 @@ import {
 import { cn } from "@/lib/utils";
 import { History } from "lucide-react";
 import { useState } from "react";
+import type { Trade } from "../../backend";
 import { TokenAmount } from "./DefiBits";
 import { useActivity, useRecentTrades } from "./useDefi";
 
@@ -117,13 +123,41 @@ function Trades() {
               <td
                 className={cn("whitespace-nowrap px-3 py-2.5 pr-5", inkFaint)}
               >
-                {t.askBlock.toString()} / {t.payoutBlock.toString()}
+                <Blocks trade={t} />
               </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+  );
+}
+
+/**
+ * The two ledger blocks of a trade. The explorer page used here is for ICP blocks, so the GOLDAO
+ * block is shown as a plain number.
+ */
+function Blocks({ trade }: { trade: Trade }) {
+  const icpIsAsk = String(trade.side) === "sellGoldao";
+  const icp = icpIsAsk ? trade.askBlock : trade.payoutBlock;
+  const goldao = icpIsAsk ? trade.payoutBlock : trade.askBlock;
+  return (
+    <span>
+      ICP{" "}
+      {icp > 0n ? (
+        <a
+          href={icpBlockUrl(icp)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[color:var(--term-gold)] hover:underline"
+        >
+          {icp.toString()}
+        </a>
+      ) : (
+        "-"
+      )}{" "}
+      · GOLDAO {goldao > 0n ? goldao.toString() : "-"}
+    </span>
   );
 }
 
