@@ -14,6 +14,7 @@ import {
 import { useState } from "react";
 import { type OfferView, PauseReason, Side } from "../../backend";
 import AcceptDialog from "./AcceptDialog";
+import AdminPanel from "./AdminPanel";
 import CancelButton from "./CancelButton";
 import CreateOfferDialog from "./CreateOfferDialog";
 import DefiKpis from "./DefiKpis";
@@ -41,7 +42,7 @@ const STEPS = [
 
 /** DeFi desk: trade GOLDAO and ICP directly with other holders. Route /defi. */
 export default function DefiPage() {
-  const { principalId, isAuthenticated, login } = useAuth();
+  const { principalId, isAuthenticated, isAdmin, login } = useAuth();
   const { data: config } = useDefiConfig();
   const { data: isProduction } = useIsProduction();
   const { data: mine } = useMyOffers(isAuthenticated);
@@ -139,6 +140,11 @@ export default function DefiPage() {
           <TabsTrigger value="wallet" data-ocid="defi.tab.wallet">
             Wallet
           </TabsTrigger>
+          {isAdmin && (
+            <TabsTrigger value="admin" data-ocid="defi.tab.admin">
+              Admin
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="market" className="flex flex-col gap-5">
@@ -196,6 +202,12 @@ export default function DefiPage() {
         <TabsContent value="wallet">
           <WalletTab />
         </TabsContent>
+
+        {isAdmin && (
+          <TabsContent value="admin">
+            <AdminPanel />
+          </TabsContent>
+        )}
       </Tabs>
 
       <Button
