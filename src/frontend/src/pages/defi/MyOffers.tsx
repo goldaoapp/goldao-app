@@ -2,9 +2,9 @@ import { EmptyState } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import {
-  fmtPrice,
+  fmtRate,
   isPending,
-  priceOf,
+  rateOf,
   statusInfo,
   takerLegs,
   timeLeft,
@@ -129,7 +129,7 @@ export default function MyOffers({
                       inkFaint,
                     )}
                   >
-                    <span>Price {fmtPrice(priceOf(o))} ICP per GOLDAO</span>
+                    <span>Rate {fmtRate(rateOf(o))} GOLDAO per ICP</span>
                     {o.status.__kind__ === "Open" && (
                       <span>Expires in {timeLeft(o.expiresAt, nowMs)}</span>
                     )}
