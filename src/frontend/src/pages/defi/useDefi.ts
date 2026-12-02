@@ -107,7 +107,7 @@ export function useActivity(enabled: boolean) {
   });
 }
 
-/** ICP per GOLDAO on ICPSwap for a tiny trade. A reference only. */
+/** GOLDAO per ICP on ICPSwap for a tiny trade. A reference only. */
 export function useSwapPrice() {
   return useQuery({
     queryKey: [KEY, "swap-price"],
@@ -116,7 +116,7 @@ export function useSwapPrice() {
         POOLS.GOLDAO_ICP.id,
         POOLS.GOLDAO_ICP.zeroForOne,
       );
-      return goldaoPerIcp && goldaoPerIcp > 0 ? 1 / goldaoPerIcp : null;
+      return goldaoPerIcp && goldaoPerIcp > 0 ? goldaoPerIcp : null;
     },
     staleTime: POLL.SLOW,
     refetchInterval: POLL.SLOW,
