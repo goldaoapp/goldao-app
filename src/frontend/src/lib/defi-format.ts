@@ -27,25 +27,27 @@ export function fmtAmount(e8s: bigint, asset: Asset): string {
   return trimmed ? `${whole}.${trimmed}` : whole;
 }
 
-/** ICP per GOLDAO of an offer. Display only. */
-export function priceOf(
+/** GOLDAO per 1 ICP of an offer. Display only. */
+export function rateOf(
   o: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
 ) {
   const { goldao, icp } = goldaoIcp(o);
-  return goldao === 0n ? 0 : Number(icp) / Number(goldao);
+  return icp === 0n ? 0 : Number(goldao) / Number(icp);
 }
 
-export function fmtPrice(p: number): string {
-  return p.toFixed(5);
+/** A rate in GOLDAO per ICP, with a thousands separator and one decimal below 1,000. */
+export function fmtRate(r: number): string {
+  if (r >= 1000) return Math.round(r).toLocaleString("en-US");
+  return r.toFixed(1);
 }
 
-/** ICP per GOLDAO of the newest trade, or null when there is none. The backend lists trades oldest first. */
-export function lastTradePrice(
+/** GOLDAO per ICP of the newest trade, or null when there is none. The backend lists trades oldest first. */
+export function lastTradeRate(
   trades: Array<Pick<Trade, "goldao" | "icp">>,
 ): number | null {
   const t = trades[trades.length - 1];
-  if (!t || t.goldao === 0n) return null;
-  return Number(t.icp) / Number(t.goldao);
+  if (!t || t.icp === 0n) return null;
+  return Number(t.goldao) / Number(t.icp);
 }
 
 /** True when the price of offer `a` is lower than or equal to the price of offer `b`. Exact, no rounding. */
@@ -58,14 +60,14 @@ export function priceAtOrBelow(
   return x.icp * y.goldao <= y.icp * x.goldao;
 }
 
-/** The gap between the best sell price and the best buy price, in percent of the buy price. */
+/** The gap between the best buy rate and the best sell rate, in percent of the sell rate shown first. */
 export function spreadPercent(
   bestSell: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
   bestBuy: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
 ): number | null {
-  const buy = priceOf(bestBuy);
-  if (buy <= 0) return null;
-  return ((priceOf(bestSell) - buy) / buy) * 100;
+  const ask = rateOf(bestSell);
+  if (ask <= 0) return null;
+  return (rateOf(bestBuy) / ask - 1) * 100;
 }
 
 /** Pages of one side joined in order, without repeats, cut to `limit` offers. */
