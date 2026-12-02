@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import {
   ArrowLeftRight,
   ChevronDown,
+  FlaskConical,
   Plus,
   ShieldCheck,
   TriangleAlert,
@@ -39,6 +40,9 @@ const STEPS = [
     text: "Right after the payment confirms. If a transfer gets no answer, it is retried with the same data until it passes.",
   },
 ];
+
+/** Shows the test phase notice. Set to false when the desk is open to everyone. */
+const TEST_PHASE = true;
 
 /** DeFi desk: trade GOLDAO and ICP directly with other holders. Route /defi. */
 export default function DefiPage() {
@@ -102,6 +106,19 @@ export default function DefiPage() {
           description="Trade GOLDAO and ICP directly with other holders. Fixed price, no price impact, funds in escrow."
         />
       </div>
+
+      {TEST_PHASE && (
+        <output className="flex gap-2.5 rounded-lg border border-[rgba(245,158,11,0.25)] bg-[var(--term-warn-bg)] p-3 text-[13px] text-[color:var(--term-ink-mid)]">
+          <FlaskConical
+            className="mt-0.5 size-4 shrink-0 text-[color:var(--term-warn)]"
+            aria-hidden="true"
+          />
+          <span>
+            Test phase: the desk is live with real GOLDAO and ICP, but still
+            being tested. Use small amounts until this notice is gone.
+          </span>
+        </output>
+      )}
 
       {notice && (
         <output className="flex gap-2.5 rounded-lg border border-[rgba(245,158,11,0.25)] bg-[var(--term-warn-bg)] p-3 text-[13px] text-[color:var(--term-ink-mid)]">
