@@ -42,7 +42,24 @@ describe("OfferList", () => {
     expect(within(table).getByText("260")).toBeTruthy();
     expect(within(table).getByText("0.00260")).toBeTruthy();
     expect(within(table).getByText("6d 0h")).toBeTruthy();
-    expect(within(table).getByText("+7.0% more")).toBeTruthy();
+    expect(within(table).getByText("+6.9% more")).toBeTruthy();
+  });
+
+  it("compares the amount received after the escrow fee, not the gross one", () => {
+    const small = offer({
+      sellAmount: 105n * E8S,
+      askAmount: E8S / 10n,
+    });
+    render(
+      <OfferList
+        offers={[small]}
+        quotes={[100n * E8S]}
+        nowMs={NOW}
+        me={null}
+      />,
+    );
+    const table = screen.getAllByRole("table")[0];
+    expect(within(table).getByText("5.0% less")).toBeTruthy();
   });
 
   it("marks the own offers and hides the action when it cannot be taken", () => {
