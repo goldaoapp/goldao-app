@@ -93,7 +93,7 @@ export default function CreateOfferDialog({
 }
 
 function Body({ onClose }: { onClose: () => void }) {
-  const [side, setSide] = useState<Side>(SELL_GOLDAO);
+  const [side, setSide] = useState<Side>(SELL_ICP);
   const [sellText, setSellText] = useState("");
   const [askText, setAskText] = useState("");
   const [seconds, setSeconds] = useState<number>(0);
@@ -208,8 +208,8 @@ function Body({ onClose }: { onClose: () => void }) {
         <div className="flex flex-col gap-4">
           <div className="inline-flex w-fit rounded-md border border-[color:var(--term-border)] p-0.5 font-mono text-[11px]">
             {[
+              { v: SELL_ICP, label: "Buy GOLDAO" },
               { v: SELL_GOLDAO, label: "Sell GOLDAO" },
-              { v: SELL_ICP, label: "Sell ICP" },
             ].map(({ v, label }) => (
               <button
                 key={v}
