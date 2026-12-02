@@ -82,7 +82,7 @@ function Body({
   const { get, pay } = takerLegs(seen);
   const payFee = SEND_FEE[pay.asset];
   const net = afterReleaseFee(get.amount, SEND_FEE[get.asset]);
-  const delta = deltaVsSwap(get.amount, swapOut);
+  const delta = deltaVsSwap(net, swapOut);
   const have = balances?.[pay.asset];
   const short = have !== undefined && have < pay.amount + payFee;
   const busy = stage.kind === "working";
