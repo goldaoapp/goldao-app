@@ -2,7 +2,7 @@
 // Nothing here talks to the network, and nothing here depends on another page.
 
 import { POOLS } from "@/lib/api";
-import type { OfferView, Side, StatusView } from "../backend";
+import type { OfferView, Side, StatusView, Trade } from "../backend";
 
 export type Asset = "GOLDAO" | "ICP";
 
@@ -37,6 +37,53 @@ export function priceOf(
 
 export function fmtPrice(p: number): string {
   return p.toFixed(5);
+}
+
+/** ICP per GOLDAO of the newest trade, or null when there is none. The backend lists trades oldest first. */
+export function lastTradePrice(
+  trades: Array<Pick<Trade, "goldao" | "icp">>,
+): number | null {
+  const t = trades[trades.length - 1];
+  if (!t || t.goldao === 0n) return null;
+  return Number(t.icp) / Number(t.goldao);
+}
+
+/** True when the price of offer `a` is lower than or equal to the price of offer `b`. Exact, no rounding. */
+export function priceAtOrBelow(
+  a: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
+  b: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
+): boolean {
+  const x = goldaoIcp(a);
+  const y = goldaoIcp(b);
+  return x.icp * y.goldao <= y.icp * x.goldao;
+}
+
+/** The gap between the best sell price and the best buy price, in percent of the buy price. */
+export function spreadPercent(
+  bestSell: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
+  bestBuy: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
+): number | null {
+  const buy = priceOf(bestBuy);
+  if (buy <= 0) return null;
+  return ((priceOf(bestSell) - buy) / buy) * 100;
+}
+
+/** Pages of one side joined in order, without repeats, cut to `limit` offers. */
+export function mergeOfferPages(
+  pages: OfferView[][],
+  limit: number,
+): OfferView[] {
+  const seen = new Set<string>();
+  const out: OfferView[] = [];
+  for (const page of pages) {
+    for (const o of page) {
+      const key = o.id.toString();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(o);
+    }
+  }
+  return out.slice(0, limit);
 }
 
 /** The GOLDAO and ICP amounts of an offer, whatever its side. */
@@ -84,6 +131,16 @@ export function deltaVsSwap(
 ): number | null {
   if (swapOut === null || swapOut === undefined || swapOut <= 0n) return null;
   return ((Number(receive) - Number(swapOut)) / Number(swapOut)) * 100;
+}
+
+/** Offers shown per side of the order book, and how many more each "Show more" adds. */
+export const BOOK_PACK = 10;
+
+/** The comparison as a short chip text: "+1.5%" when the offer gives more, "−8.8%" when it gives less. */
+export function fmtDeltaShort(d: number): string {
+  const text = Math.abs(d).toFixed(1);
+  if (text === "0.0") return "0.0%";
+  return d > 0 ? `+${text}%` : `\u2212${text}%`;
 }
 
 /** The comparison as a sentence fragment: "+15.7% more" or "3.0% less". */
