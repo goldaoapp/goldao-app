@@ -11,6 +11,7 @@ import {
   Plus,
   ShieldCheck,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { useState } from "react";
 import { type OfferView, PauseReason, Side } from "../../backend";
@@ -52,6 +53,7 @@ export default function DefiPage() {
   const { data: mine } = useMyOffers(isAuthenticated);
   const [accepting, setAccepting] = useState<OfferView | null>(null);
   const [creating, setCreating] = useState(false);
+  const [testNoticeOpen, setTestNoticeOpen] = useState(true);
 
   // Own offers waiting on a transfer, or past their expiry, are pushed forward while the page is open.
   useAutoAdvance(mine);
@@ -101,8 +103,8 @@ export default function DefiPage() {
     o.maker.toText() === principalId ? mineAction(o) : takeButton(o);
 
   return (
-    <section className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 pb-28 sm:gap-6 sm:px-6 sm:py-10 lg:px-10 sm:pb-28 md:pb-10">
-      <div className="-mb-4 sm:mb-0">
+    <section className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 pb-28 sm:gap-4 sm:px-6 sm:py-6 lg:px-10 sm:pb-28 md:pb-8">
+      <div className="-mb-5">
         <PageHeader
           tag="DeFi"
           tagIcon={ArrowLeftRight}
@@ -111,16 +113,24 @@ export default function DefiPage() {
         />
       </div>
 
-      {TEST_PHASE && (
-        <output className="flex gap-2.5 rounded-lg border border-[rgba(245,158,11,0.25)] bg-[var(--term-warn-bg)] p-3 text-[13px] text-[color:var(--term-ink-mid)]">
+      {TEST_PHASE && testNoticeOpen && (
+        <output className="fixed inset-x-4 top-[4.25rem] z-30 flex gap-2.5 rounded-lg border border-[rgba(245,158,11,0.35)] bg-card p-3 text-[13px] text-[color:var(--term-ink-mid)] shadow-lg md:inset-x-auto md:top-auto md:right-6 md:bottom-6 md:w-[360px]">
           <FlaskConical
             className="mt-0.5 size-4 shrink-0 text-[color:var(--term-warn)]"
             aria-hidden="true"
           />
-          <span>
+          <span className="flex-1">
             Test phase: the desk is live with real GOLDAO and ICP, but still
             being tested. Use small amounts until this notice is gone.
           </span>
+          <button
+            type="button"
+            onClick={() => setTestNoticeOpen(false)}
+            aria-label="Close notice"
+            className="-mr-1 -mt-1 flex size-6 shrink-0 items-center justify-center rounded text-[color:var(--term-ink-faint)] transition-colors hover:text-[color:var(--term-ink)]"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
         </output>
       )}
 
@@ -134,41 +144,41 @@ export default function DefiPage() {
         </output>
       )}
 
-      <div className="hidden justify-end md:flex">
-        <Button
-          onClick={startCreate}
-          disabled={closed}
-          data-ocid="defi.create.open"
-        >
-          <Plus className="mr-1.5 size-4" aria-hidden="true" />
-          Create offer
-        </Button>
-      </div>
-
       <DefiKpis />
 
-      <Tabs defaultValue="market" className="gap-5">
-        <TabsList>
-          <TabsTrigger value="market" data-ocid="defi.tab.market">
-            Market
-          </TabsTrigger>
-          <TabsTrigger value="mine" data-ocid="defi.tab.mine">
-            My offers
-          </TabsTrigger>
-          <TabsTrigger value="history" data-ocid="defi.tab.history">
-            History
-          </TabsTrigger>
-          <TabsTrigger value="wallet" data-ocid="defi.tab.wallet">
-            Wallet
-          </TabsTrigger>
-          {isAdmin && (
-            <TabsTrigger value="admin" data-ocid="defi.tab.admin">
-              Admin
+      <Tabs defaultValue="market" className="gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <TabsList>
+            <TabsTrigger value="market" data-ocid="defi.tab.market">
+              Market
             </TabsTrigger>
-          )}
-        </TabsList>
+            <TabsTrigger value="mine" data-ocid="defi.tab.mine">
+              My offers
+            </TabsTrigger>
+            <TabsTrigger value="history" data-ocid="defi.tab.history">
+              History
+            </TabsTrigger>
+            <TabsTrigger value="wallet" data-ocid="defi.tab.wallet">
+              Wallet
+            </TabsTrigger>
+            {isAdmin && (
+              <TabsTrigger value="admin" data-ocid="defi.tab.admin">
+                Admin
+              </TabsTrigger>
+            )}
+          </TabsList>
+          <Button
+            onClick={startCreate}
+            disabled={closed}
+            className="hidden md:inline-flex"
+            data-ocid="defi.create.open"
+          >
+            <Plus className="mr-1.5 size-4" aria-hidden="true" />
+            Create offer
+          </Button>
+        </div>
 
-        <TabsContent value="market" className="flex flex-col gap-5">
+        <TabsContent value="market" className="flex flex-col gap-4">
           <OfferBook me={principalId} action={bookAction} />
           <details className={cn(panel, "group")}>
             <summary
