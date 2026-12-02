@@ -25,7 +25,7 @@ module {
   // Total held in escrow per asset, in e8s. Not limited either.
   public let ESCROW_CAP_GOLDAO : Nat = NO_LIMIT;
   public let ESCROW_CAP_ICP : Nat = NO_LIMIT;
-  public let MAX_ACTIVE_OFFERS : Nat = 100;
+  public let MAX_ACTIVE_OFFERS : Nat = 500;
   public let MAX_ACTIVE_PER_PRINCIPAL : Nat = 5;
   public let MAX_RECORDS : Nat = 1_000;
   public let MAX_TRADES : Nat = 200;
