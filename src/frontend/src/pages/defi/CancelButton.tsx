@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { afterReleaseFee, fmtAmount, takerLegs } from "@/lib/defi-format";
 import { SEND_FEE } from "@/lib/defi-wallet";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { OfferView } from "../../backend";
 import { useCancelOffer } from "./useDefiTrade";
 
@@ -41,15 +42,18 @@ export default function CancelButton({ offer }: { offer: OfferView }) {
           {error}
         </span>
       )}
-      {asking && (
-        <ConfirmDialog
-          title={`Cancel offer #${offer.id}?`}
-          detail={`You get back ${fmtAmount(back, sold.asset)} ${sold.asset}. The network fee of the transfer is taken from it. This cannot be undone.`}
-          busy={busy}
-          onCancel={() => !busy && setAsking(false)}
-          onConfirm={() => void run()}
-        />
-      )}
+      {asking &&
+        // Rendered in the body, so the table cell around the button does not change its text.
+        createPortal(
+          <ConfirmDialog
+            title={`Cancel offer #${offer.id}?`}
+            detail={`You get back ${fmtAmount(back, sold.asset)} ${sold.asset}. The network fee of the transfer is taken from it. This cannot be undone.`}
+            busy={busy}
+            onCancel={() => !busy && setAsking(false)}
+            onConfirm={() => void run()}
+          />,
+          document.body,
+        )}
     </>
   );
 }
