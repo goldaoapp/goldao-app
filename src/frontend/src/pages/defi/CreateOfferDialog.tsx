@@ -16,9 +16,9 @@ import {
   type Asset,
   afterReleaseFee,
   fmtAmount,
-  fmtPrice,
+  fmtRate,
   isUnbounded,
-  priceOf,
+  rateOf,
 } from "@/lib/defi-format";
 import {
   SEND_FEE,
@@ -102,7 +102,7 @@ function Body({ onClose }: { onClose: () => void }) {
   const create = useCreateOffer();
   const { data: config } = useDefiConfig();
   const { data: balances } = useWalletBalances();
-  const { data: swapPrice } = useSwapPrice();
+  const { data: swapRate } = useSwapPrice();
 
   const sellAsset: Asset = side === SELL_GOLDAO ? "GOLDAO" : "ICP";
   const askAsset: Asset = side === SELL_GOLDAO ? "ICP" : "GOLDAO";
@@ -117,9 +117,9 @@ function Body({ onClose }: { onClose: () => void }) {
   const busy = stage.kind === "working";
   const lock = sell === null ? 0n : sell + fee;
   const short = have !== undefined && sell !== null && have < lock + fee;
-  const price =
+  const rate =
     sell !== null && ask !== null
-      ? priceOf({ side, sellAmount: sell, askAmount: ask })
+      ? rateOf({ side, sellAmount: sell, askAmount: ask })
       : null;
 
   const pickSide = (s: Side) => {
@@ -292,13 +292,9 @@ function Body({ onClose }: { onClose: () => void }) {
               inkFaint,
             )}
           >
-            <span>
-              Your price: {price ? fmtPrice(price) : "-"} ICP per GOLDAO
-            </span>
-            {swapPrice ? (
-              <span>
-                ICPSwap price now: {fmtPrice(swapPrice)} ICP per GOLDAO
-              </span>
+            <span>Your rate: {rate ? fmtRate(rate) : "-"} GOLDAO per ICP</span>
+            {swapRate ? (
+              <span>ICPSwap rate now: {fmtRate(swapRate)} GOLDAO per ICP</span>
             ) : null}
             {config && (
               <span>
@@ -372,16 +368,13 @@ function Body({ onClose }: { onClose: () => void }) {
             </dl>
           )}
 
-          {price !== null &&
-            swapPrice &&
-            Math.abs(price / swapPrice - 1) > 0.2 && (
-              <p className="text-xs text-[color:var(--term-warn)]">
-                Your price is{" "}
-                {Math.round(Math.abs(price / swapPrice - 1) * 100)}%{" "}
-                {price > swapPrice ? "above" : "below"} the ICPSwap price. Check
-                the amounts before you publish.
-              </p>
-            )}
+          {rate !== null && swapRate && Math.abs(rate / swapRate - 1) > 0.2 && (
+            <p className="text-xs text-[color:var(--term-warn)]">
+              Your rate differs{" "}
+              {Math.round(Math.abs(rate / swapRate - 1) * 100)}% from the
+              ICPSwap rate. Check the amounts before you publish.
+            </p>
+          )}
 
           {short && (
             <p role="alert" className="text-xs text-[color:var(--term-warn)]">
