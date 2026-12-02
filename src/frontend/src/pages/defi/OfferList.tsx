@@ -5,11 +5,11 @@ import {
   cooldownMinutes,
   deltaVsSwap,
   fmtAmount,
-  fmtPrice,
+  fmtRate,
   goldaoIcp,
   isTradable,
   priceAtOrBelow,
-  priceOf,
+  rateOf,
   spreadPercent,
   takerLegs,
   timeLeft,
@@ -47,7 +47,7 @@ const BID_TINT = "var(--term-green-bg)";
 
 type Row = {
   o: OfferView;
-  price: number;
+  rate: number;
   goldao: bigint;
   icp: bigint;
   delta: number | null;
@@ -97,7 +97,7 @@ export default function OfferList({
       const { goldao, icp } = goldaoIcp(o);
       return {
         o,
-        price: priceOf(o),
+        rate: rateOf(o),
         goldao,
         icp,
         delta: deltaVsSwap(
@@ -162,7 +162,7 @@ export default function OfferList({
               isAsk ? "text-destructive" : "text-[color:var(--term-green)]"
             }
           >
-            {fmtPrice(r.price)}
+            {fmtRate(r.rate)}
           </span>
           {r.mine && (
             <span
@@ -205,7 +205,8 @@ export default function OfferList({
         <thead>
           <tr className={cn("text-left", inkFaint)}>
             <th className="w-[24%] whitespace-nowrap px-2 py-2 pl-4 font-medium md:w-[18%] md:px-3 md:pl-5">
-              Price (ICP)
+              <span className="md:hidden">Rate</span>
+              <span className="hidden md:inline">Rate (GOLDAO per ICP)</span>
             </th>
             <th className="w-[26%] whitespace-nowrap px-2 py-2 text-right font-medium md:w-[22%] md:px-3">
               <span className="md:hidden">GOLDAO</span>
@@ -239,8 +240,8 @@ export default function OfferList({
             <td colSpan={COLUMNS} className="px-4 py-3 md:px-5">
               <div className="flex items-center justify-between gap-3">
                 <Best
-                  label="You buy at"
-                  price={bestAsk ? priceOf(bestAsk) : null}
+                  label="You get per ICP"
+                  rate={bestAsk ? rateOf(bestAsk) : null}
                   tone="text-destructive"
                 />
                 <div className="text-center">
@@ -263,8 +264,8 @@ export default function OfferList({
                   )}
                 </div>
                 <Best
-                  label="You sell at"
-                  price={bestBid ? priceOf(bestBid) : null}
+                  label="You pay per ICP"
+                  rate={bestBid ? rateOf(bestBid) : null}
                   tone="text-[color:var(--term-green)]"
                   right
                 />
@@ -291,12 +292,12 @@ export default function OfferList({
 
 function Best({
   label,
-  price,
+  rate,
   tone,
   right = false,
 }: {
   label: string;
-  price: number | null;
+  rate: number | null;
   tone: string;
   right?: boolean;
 }) {
@@ -304,7 +305,7 @@ function Best({
     <div className={cn(right && "text-right")}>
       <span className={cn("block text-[11px]", inkFaint)}>{label}</span>
       <b className={cn("text-xl font-medium tabular-nums", tone)}>
-        {price === null ? "-" : fmtPrice(price)}
+        {rate === null ? "-" : fmtRate(rate)}
       </b>
     </div>
   );
