@@ -59,7 +59,7 @@ const table = () => screen.getAllByRole("table")[0];
 describe("OfferList", () => {
   it("shows price, amounts and the short comparison of a sell offer", () => {
     book({ asks: [ask()], askQuotes: [93_500n * E8S] });
-    expect(within(table()).getAllByText("0.00260").length).toBeGreaterThan(0);
+    expect(within(table()).getAllByText("384.6").length).toBeGreaterThan(0);
     expect(within(table()).getByText("100,000")).toBeTruthy();
     expect(within(table()).getByText("260")).toBeTruthy();
     expect(within(table()).getByText("+6.9%")).toBeTruthy();
@@ -85,8 +85,8 @@ describe("OfferList", () => {
     const at = (needle: string) => order.findIndex((t) => t.includes(needle));
     // Worst ask first, best ask right above the middle.
     expect(at("act 2")).toBeLessThan(at("act 1"));
-    expect(at("act 1")).toBeLessThan(at("You buy at"));
-    expect(at("You sell at")).toBeLessThan(at("act 3"));
+    expect(at("act 1")).toBeLessThan(at("You get per ICP"));
+    expect(at("You pay per ICP")).toBeLessThan(at("act 3"));
     expect(at("act 3")).toBeLessThan(at("act 4"));
   });
 
@@ -95,9 +95,9 @@ describe("OfferList", () => {
       asks: [ask({ askAmount: 260n * E8S })],
       bids: [bid({ sellAmount: 100n * E8S, askAmount: 40_000n * E8S })],
     });
-    // Best buy price 0.00260, best sell price 0.0025: ask is 4.0% above.
-    expect(within(table()).getByText("You buy at")).toBeTruthy();
-    expect(within(table()).getByText("You sell at")).toBeTruthy();
+    // Best sell rate 384.6, best buy rate 400.
+    expect(within(table()).getByText("You get per ICP")).toBeTruthy();
+    expect(within(table()).getByText("You pay per ICP")).toBeTruthy();
     expect(within(table()).getByText("Spread")).toBeTruthy();
   });
 
@@ -120,7 +120,7 @@ describe("OfferList", () => {
     expect(
       within(table()).getByText("Nobody is buying GOLDAO right now"),
     ).toBeTruthy();
-    expect(within(table()).getByText("You sell at")).toBeTruthy();
+    expect(within(table()).getByText("You pay per ICP")).toBeTruthy();
   });
 
   it("shows Show 10 more only when asked for, on each side", () => {
