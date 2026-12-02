@@ -1,4 +1,4 @@
-import { fmtAmount, fmtPrice, lastTradePrice } from "@/lib/defi-format";
+import { fmtAmount, fmtRate, lastTradeRate } from "@/lib/defi-format";
 import { eyebrow, inkFaint, panel } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import { useDefiSummary, useRecentTrades, useSwapPrice } from "./useDefi";
@@ -19,11 +19,13 @@ function Kpi({
   );
 }
 
-/** The two reference prices, in ICP per GOLDAO: ICPSwap now and the last trade of the desk. */
+/** The two reference rates, in GOLDAO per ICP: ICPSwap now and the last trade of the desk. */
 function PriceKpi({ swap, last }: { swap: string; last: string }) {
   return (
     <div className={cn(panel, "flex flex-col gap-0.5 px-3 py-2")}>
-      <span className={cn(eyebrow, inkFaint, "text-[10px]")}>Price (ICP)</span>
+      <span className={cn(eyebrow, inkFaint, "text-[10px]")}>
+        GOLDAO per ICP
+      </span>
       <dl className="flex flex-col gap-0.5 font-mono text-[13px] text-[color:var(--term-ink)]">
         {[
           ["ICPSwap", swap],
@@ -41,16 +43,16 @@ function PriceKpi({ swap, last }: { swap: string; last: string }) {
 
 export default function DefiKpis() {
   const { data: s } = useDefiSummary();
-  const { data: swapPrice } = useSwapPrice();
+  const { data: swapRate } = useSwapPrice();
   const { data: trades } = useRecentTrades(true);
   const dash = "-";
   const offers = s ? s.openOffers.toString() : dash;
   const goldao = s ? fmtAmount(s.openGoldao, "GOLDAO") : dash;
   const icp = s ? fmtAmount(s.openIcp, "ICP") : dash;
   const volume = s ? `${fmtAmount(s.icp7d, "ICP")} ICP` : dash;
-  const swap = swapPrice ? fmtPrice(swapPrice) : dash;
-  const lastPrice = lastTradePrice(trades ?? []);
-  const last = lastPrice === null ? dash : fmtPrice(lastPrice);
+  const swap = swapRate ? fmtRate(swapRate) : dash;
+  const lastRate = lastTradeRate(trades ?? []);
+  const last = lastRate === null ? dash : fmtRate(lastRate);
   return (
     <>
       <div className="hidden grid-cols-5 gap-3 md:grid">
