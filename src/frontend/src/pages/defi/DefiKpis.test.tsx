@@ -14,7 +14,7 @@ vi.mock("./useDefi", () => ({
       goldao7d: 1_500n * E8S,
     },
   }),
-  useSwapPrice: () => ({ data: 0.0027 }),
+  useSwapPrice: () => ({ data: 370.4 }),
   useRecentTrades: () => ({
     data: [
       { goldao: 1000n * E8S, icp: 2n * E8S },
@@ -28,8 +28,8 @@ afterEach(cleanup);
 describe("DefiKpis", () => {
   it("shows ICPSwap and the last trade price in the price card", () => {
     render(<DefiKpis />);
-    expect(screen.getAllByText("0.00270").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("0.00300").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("370.4").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("333.3").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Last trade").length).toBeGreaterThan(0);
   });
 });
