@@ -96,6 +96,10 @@ export default function DefiPage() {
       <CancelButton offer={o} />
     ) : null;
 
+  // In the order book the own offers get Cancel, every other offer gets Buy or Sell.
+  const bookAction = (o: OfferView) =>
+    o.maker.toText() === principalId ? mineAction(o) : takeButton(o);
+
   return (
     <section className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 pb-28 sm:gap-6 sm:px-6 sm:py-10 lg:px-10 sm:pb-28 md:pb-10">
       <div className="-mb-4 sm:mb-0">
@@ -165,7 +169,7 @@ export default function DefiPage() {
         </TabsList>
 
         <TabsContent value="market" className="flex flex-col gap-5">
-          <OfferBook me={principalId} action={takeButton} />
+          <OfferBook me={principalId} action={bookAction} />
           <details className={cn(panel, "group")}>
             <summary
               className={cn(
