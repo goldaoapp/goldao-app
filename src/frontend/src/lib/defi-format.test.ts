@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { OfferView } from "../backend";
 import {
   fmtDeltaShort,
-  lastTradePrice,
+  fmtRate,
+  lastTradeRate,
   mergeOfferPages,
   priceAtOrBelow,
   spreadPercent,
@@ -55,16 +56,16 @@ describe("spreadPercent", () => {
   });
 });
 
-describe("lastTradePrice", () => {
+describe("lastTradeRate", () => {
   it("uses the newest trade, which is the last one of the list", () => {
     const trades = [
       { goldao: 1000n * E8S, icp: 2n * E8S },
       { goldao: 1000n * E8S, icp: 3n * E8S },
     ];
-    expect(lastTradePrice(trades)).toBeCloseTo(0.003, 8);
+    expect(lastTradeRate(trades)).toBeCloseTo(333.333, 2);
   });
   it("is null with no trades", () => {
-    expect(lastTradePrice([])).toBeNull();
+    expect(lastTradeRate([])).toBeNull();
   });
 });
 
@@ -82,5 +83,12 @@ describe("mergeOfferPages", () => {
   });
   it("accepts missing pages", () => {
     expect(mergeOfferPages([[], [o(1n)]], 10).length).toBe(1);
+  });
+});
+
+describe("fmtRate", () => {
+  it("shows one decimal below 1,000 and whole numbers with a separator above", () => {
+    expect(fmtRate(392.24)).toBe("392.2");
+    expect(fmtRate(1234.6)).toBe("1,235");
   });
 });
