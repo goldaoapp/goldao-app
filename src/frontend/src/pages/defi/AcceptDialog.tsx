@@ -11,8 +11,8 @@ import {
   afterReleaseFee,
   deltaVsSwap,
   fmtAmount,
-  fmtPrice,
-  priceOf,
+  fmtRate,
+  rateOf,
   takerLegs,
 } from "@/lib/defi-format";
 import { SEND_FEE } from "@/lib/defi-wallet";
@@ -136,9 +136,9 @@ function Body({
             <Row label="You receive">
               <TokenAmount asset={get.asset} amount={net} />
             </Row>
-            <Row label="Price">
+            <Row label="Rate">
               <span className="font-mono text-xs">
-                {fmtPrice(priceOf(seen))} ICP per GOLDAO
+                {fmtRate(rateOf(seen))} GOLDAO per ICP
               </span>
             </Row>
             <Row label="Swap fee">
