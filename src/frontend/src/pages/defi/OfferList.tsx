@@ -1,12 +1,16 @@
 import {
+  type Asset,
+  BOOK_PACK,
   afterReleaseFee,
   cooldownMinutes,
   deltaVsSwap,
   fmtAmount,
   fmtPrice,
+  goldaoIcp,
   isTradable,
-  nsToMs,
+  priceAtOrBelow,
   priceOf,
+  spreadPercent,
   takerLegs,
   timeLeft,
 } from "@/lib/defi-format";
@@ -15,161 +19,322 @@ import { inkFaint } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 import type { OfferView } from "../../backend";
-import { Chip, DeltaChip, TokenAmount, Who } from "./DefiBits";
+import { Chip, DeltaChip } from "./DefiBits";
 
 type Props = {
-  offers: OfferView[];
-  /** What ICPSwap gives for the same payment, indexed like `offers`. */
-  quotes: Array<bigint | null>;
+  /** Offers that sell GOLDAO, best (cheapest) first. */
+  asks: OfferView[];
+  /** Offers that buy GOLDAO, best (highest price) first. */
+  bids: OfferView[];
+  /** What ICPSwap gives for the same payment, indexed like `asks`. */
+  askQuotes: Array<bigint | null>;
+  /** What ICPSwap gives for the same payment, indexed like `bids`. */
+  bidQuotes: Array<bigint | null>;
   nowMs: number;
   me: string | null;
-  /** Button of the row, shown only while the offer can be accepted. Added by the action phase. */
+  /** Button of the row. Added by the page, so this file does not depend on the dialogs. */
   action?: (offer: OfferView) => ReactNode;
+  /** Set when there are more offers on that side than the ones shown. */
+  onMoreAsks?: () => void;
+  onMoreBids?: () => void;
 };
 
-/** The order book: a table on wide screens and one card per offer on phones. */
+const COLUMNS = 5;
+
+// A light tint behind the row. Its width follows the size of the offer.
+const ASK_TINT = "rgba(239, 123, 114, 0.10)";
+const BID_TINT = "var(--term-green-bg)";
+
+type Row = {
+  o: OfferView;
+  price: number;
+  goldao: bigint;
+  icp: bigint;
+  delta: number | null;
+  swapOut: bigint | null;
+  asset: Asset;
+  mine: boolean;
+  tradable: boolean;
+  wait: number;
+  crossed: boolean;
+  share: number;
+};
+
+/**
+ * The order book as a ladder. Offers that sell GOLDAO are above the middle, the cheapest one right
+ * above it. Offers that buy GOLDAO are below it, the highest one right below it. The middle shows
+ * the best price to buy at, the best price to sell at, and the gap between them.
+ */
 export default function OfferList({
-  offers,
-  quotes,
+  asks,
+  bids,
+  askQuotes,
+  bidQuotes,
   nowMs,
   me,
   action,
+  onMoreAsks,
+  onMoreBids,
 }: Props) {
-  const rows = offers.map((o, i) => {
-    const { get, pay } = takerLegs(o);
-    return {
-      o,
-      get,
-      pay,
-      price: priceOf(o),
-      swapOut: quotes[i] ?? null,
-      delta: deltaVsSwap(
-        afterReleaseFee(get.amount, SEND_FEE[get.asset]),
-        quotes[i],
-      ),
-      mine: me !== null && o.maker.toText() === me,
-      tradable: isTradable(o, nowMs),
-      wait: cooldownMinutes(o.acceptAfter, nowMs),
-    };
-  });
+  const bestAsk = asks[0] ?? null;
+  const bestBid = bids[0] ?? null;
+  // No matching engine: a buyer can offer more than a seller asks, and both stay open.
+  const crossed =
+    bestAsk !== null && bestBid !== null && priceAtOrBelow(bestAsk, bestBid);
 
-  const note = (r: (typeof rows)[number]): ReactNode => {
-    if (r.tradable) return action ? action(r.o) : null;
-    if (nsToMs(r.o.expiresAt) <= nowMs) return null;
+  const biggest = [...asks, ...bids].reduce(
+    (m, o) => (goldaoIcp(o).goldao > m ? goldaoIcp(o).goldao : m),
+    0n,
+  );
+
+  const rows = (
+    list: OfferView[],
+    quotes: Array<bigint | null>,
+    isAsk: boolean,
+  ): Row[] =>
+    list.map((o, i) => {
+      const { get } = takerLegs(o);
+      const { goldao, icp } = goldaoIcp(o);
+      return {
+        o,
+        price: priceOf(o),
+        goldao,
+        icp,
+        delta: deltaVsSwap(
+          afterReleaseFee(get.amount, SEND_FEE[get.asset]),
+          quotes[i],
+        ),
+        swapOut: quotes[i] ?? null,
+        asset: get.asset,
+        mine: me !== null && o.maker.toText() === me,
+        tradable: isTradable(o, nowMs),
+        wait: cooldownMinutes(o.acceptAfter, nowMs),
+        crossed:
+          crossed &&
+          (isAsk
+            ? bestBid !== null && priceAtOrBelow(o, bestBid)
+            : bestAsk !== null && priceAtOrBelow(bestAsk, o)),
+        share: biggest > 0n ? Number((goldao * 100n) / biggest) : 0,
+      };
+    });
+
+  // The asks are listed from the worst to the best, so the best one touches the middle.
+  const askRows = rows(asks, askQuotes, true).reverse();
+  const bidRows = rows(bids, bidQuotes, false);
+
+  const note = (r: Row): ReactNode => {
+    if (r.mine || r.tradable) return action ? action(r.o) : null;
     if (r.wait > 0) {
       return (
         <Chip
           tone="warn"
-          title="A recent accept failed. The offer opens again shortly."
+          title={`A recent accept failed. The offer can be taken again in ${r.wait} minutes.`}
         >
-          Available in {r.wait}m
+          In {r.wait}m
         </Chip>
       );
     }
     return null;
   };
 
-  return (
-    <>
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full border-collapse font-mono text-xs">
-          <thead>
-            <tr className={cn("text-left", inkFaint)}>
-              {[
-                "Offer",
-                "Maker",
-                "You get",
-                "You pay",
-                "Price (ICP)",
-                "vs ICPSwap",
-                "Expires",
-                "",
-              ].map((h) => (
-                <th
-                  key={h || "action"}
-                  className="whitespace-nowrap px-3 py-2 font-medium first:pl-5 last:pr-5"
-                >
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr
-                key={r.o.id.toString()}
-                className={cn(
-                  "border-t border-[color:var(--term-border-faint)] text-[color:var(--term-ink)]",
-                  r.mine && "bg-primary/10",
-                )}
-              >
-                <td className="whitespace-nowrap px-3 py-2.5 pl-5">
-                  #{r.o.id.toString()}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5">
-                  <Who principal={r.o.maker.toText()} me={r.mine} />
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5">
-                  <TokenAmount asset={r.get.asset} amount={r.get.amount} />
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5">
-                  <TokenAmount asset={r.pay.asset} amount={r.pay.amount} />
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5">
-                  {fmtPrice(r.price)}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5">
-                  <DeltaChip
-                    delta={r.delta}
-                    swapOut={r.swapOut}
-                    asset={r.get.asset}
-                  />
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5">
-                  {timeLeft(r.o.expiresAt, nowMs)}
-                </td>
-                <td className="whitespace-nowrap px-3 py-2.5 pr-5 text-right">
-                  {note(r)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <ul className="flex flex-col md:hidden">
-        {rows.map((r) => (
-          <li
-            key={r.o.id.toString()}
-            className={cn(
-              "flex flex-col gap-1 border-t border-[color:var(--term-border-faint)] px-4 py-2.5 first:border-t-0",
-              r.mine && "bg-primary/10",
-            )}
+  const rowView = (r: Row, isAsk: boolean) => {
+    const expiry = timeLeft(r.o.expiresAt, nowMs);
+    return (
+      <tr
+        key={r.o.id.toString()}
+        title={`Offer #${r.o.id.toString()}. ${expiry === "No expiry" ? expiry : `Expires in ${expiry}`}`}
+        className={cn(
+          "border-t border-[color:var(--term-border-faint)] text-[color:var(--term-ink)]",
+          r.mine && "bg-primary/10",
+        )}
+        style={{
+          backgroundImage: `linear-gradient(to left, ${isAsk ? ASK_TINT : BID_TINT} ${r.share}%, transparent ${r.share}%)`,
+        }}
+      >
+        <td
+          className={cn(
+            "whitespace-nowrap px-2 py-2 pl-4 md:px-3 md:pl-5",
+            r.crossed && "border-l-2 border-l-[color:var(--term-warn)]",
+          )}
+        >
+          <span
+            className={
+              isAsk ? "text-destructive" : "text-[color:var(--term-green)]"
+            }
           >
-            <div className="flex items-center justify-between gap-2 font-mono text-sm text-[color:var(--term-ink)]">
-              <TokenAmount asset={r.get.asset} amount={r.get.amount} />
-              <DeltaChip
-                delta={r.delta}
-                swapOut={r.swapOut}
-                asset={r.get.asset}
-              />
-            </div>
-            <div
-              className={cn(
-                "flex items-center justify-between gap-2 font-mono text-[11px]",
-                inkFaint,
-              )}
+            {fmtPrice(r.price)}
+          </span>
+          {r.mine && (
+            <span
+              className={cn("ml-1.5 hidden text-[10px] md:inline", inkFaint)}
             >
-              <span className="truncate">
-                pay {fmtAmount(r.pay.amount, r.pay.asset)} {r.pay.asset} ·{" "}
-                {timeLeft(r.o.expiresAt, nowMs)} ·{" "}
-                <Who principal={r.o.maker.toText()} me={r.mine} />
-              </span>
-              {note(r)}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </>
+              you
+            </span>
+          )}
+        </td>
+        <td className="whitespace-nowrap px-2 py-2 text-right md:px-3">
+          {fmtAmount(r.goldao, "GOLDAO")}
+        </td>
+        <td className="hidden whitespace-nowrap px-3 py-2 text-right md:table-cell">
+          {fmtAmount(r.icp, "ICP")}
+        </td>
+        <td className="whitespace-nowrap px-2 py-2 text-right md:px-3">
+          <DeltaChip
+            compact
+            delta={r.delta}
+            swapOut={r.swapOut}
+            asset={r.asset}
+          />
+        </td>
+        <td className="whitespace-nowrap px-2 py-2 pr-4 text-right md:px-3 md:pr-5">
+          {note(r)}
+        </td>
+      </tr>
+    );
+  };
+
+  const spread =
+    bestAsk && bestBid && !crossed ? spreadPercent(bestAsk, bestBid) : null;
+
+  return (
+    <div className="overflow-x-auto">
+      <table
+        className="w-full table-fixed border-collapse font-mono text-xs"
+        aria-label="Order book"
+      >
+        <thead>
+          <tr className={cn("text-left", inkFaint)}>
+            <th className="w-[24%] whitespace-nowrap px-2 py-2 pl-4 font-medium md:w-[18%] md:px-3 md:pl-5">
+              Price (ICP)
+            </th>
+            <th className="w-[26%] whitespace-nowrap px-2 py-2 text-right font-medium md:w-[22%] md:px-3">
+              <span className="md:hidden">GOLDAO</span>
+              <span className="hidden md:inline">Amount (GOLDAO)</span>
+            </th>
+            <th className="hidden w-[18%] whitespace-nowrap px-3 py-2 text-right font-medium md:table-cell">
+              Total (ICP)
+            </th>
+            <th className="w-[24%] whitespace-nowrap px-2 py-2 text-right font-medium md:w-[18%] md:px-3">
+              vs ICPSwap
+            </th>
+            <th className="w-[26%] px-2 py-2 pr-4 md:w-[24%] md:px-3 md:pr-5">
+              <span className="sr-only">Action</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {onMoreAsks && (
+            <tr className="border-t border-[color:var(--term-border-faint)]">
+              <td colSpan={COLUMNS} className="p-0">
+                <MoreButton onClick={onMoreAsks} id="asks" />
+              </td>
+            </tr>
+          )}
+          {askRows.length === 0 ? (
+            <Empty>No GOLDAO for sale right now</Empty>
+          ) : (
+            askRows.map((r) => rowView(r, true))
+          )}
+          <tr className="border-y border-[color:var(--term-border)] bg-[var(--term-gold-soft)]">
+            <td colSpan={COLUMNS} className="px-4 py-3 md:px-5">
+              <div className="flex items-center justify-between gap-3">
+                <Best
+                  label="You buy at"
+                  price={bestAsk ? priceOf(bestAsk) : null}
+                  tone="text-destructive"
+                />
+                <div className="text-center">
+                  {crossed ? (
+                    <Chip
+                      tone="warn"
+                      title="A buyer offers more than a seller asks. Both offers stay open until someone takes them."
+                    >
+                      Crossed book
+                    </Chip>
+                  ) : (
+                    <>
+                      <span className={cn("block text-[11px]", inkFaint)}>
+                        Spread
+                      </span>
+                      <span className="text-[13px] text-[color:var(--term-ink)]">
+                        {spread === null ? "-" : `${spread.toFixed(1)}%`}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <Best
+                  label="You sell at"
+                  price={bestBid ? priceOf(bestBid) : null}
+                  tone="text-[color:var(--term-green)]"
+                  right
+                />
+              </div>
+            </td>
+          </tr>
+          {bidRows.length === 0 ? (
+            <Empty>Nobody is buying GOLDAO right now</Empty>
+          ) : (
+            bidRows.map((r) => rowView(r, false))
+          )}
+          {onMoreBids && (
+            <tr className="border-t border-[color:var(--term-border-faint)]">
+              <td colSpan={COLUMNS} className="p-0">
+                <MoreButton onClick={onMoreBids} id="bids" />
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Best({
+  label,
+  price,
+  tone,
+  right = false,
+}: {
+  label: string;
+  price: number | null;
+  tone: string;
+  right?: boolean;
+}) {
+  return (
+    <div className={cn(right && "text-right")}>
+      <span className={cn("block text-[11px]", inkFaint)}>{label}</span>
+      <b className={cn("text-xl font-medium tabular-nums", tone)}>
+        {price === null ? "-" : fmtPrice(price)}
+      </b>
+    </div>
+  );
+}
+
+function MoreButton({ onClick, id }: { onClick: () => void; id: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      data-ocid={`defi.book.more.${id}`}
+      className={cn(
+        "w-full py-2 text-center font-mono text-[11px] transition-colors hover:text-[color:var(--term-ink)]",
+        inkFaint,
+      )}
+    >
+      Show {BOOK_PACK} more
+    </button>
+  );
+}
+
+function Empty({ children }: { children: ReactNode }) {
+  return (
+    <tr className="border-t border-[color:var(--term-border-faint)]">
+      <td
+        colSpan={COLUMNS}
+        className={cn("px-5 py-3 text-center text-[11px]", inkFaint)}
+      >
+        {children}
+      </td>
+    </tr>
   );
 }
