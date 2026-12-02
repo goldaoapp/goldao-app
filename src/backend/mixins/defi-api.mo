@@ -315,7 +315,8 @@ mixin (
     switch (await dTakerCanPay(o, caller)) {
       case (?e) {
         // Only the admin sees this in the events. The public log is not touched by refused accepts.
-        dEvent(id, #info, "accept_denied", e);
+        // A warning is kept once per offer, so repeated refused accepts cannot push other events out.
+        dEvent(id, #warning, "accept_denied", e);
         return #err(e);
       };
       case null {};
