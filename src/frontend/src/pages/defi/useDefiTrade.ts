@@ -27,8 +27,8 @@ import type { Backend, OfferView, Side, StatusView } from "../../backend";
 import { isProductionCanister } from "./useDefi";
 import { LEDGER_OF } from "./useDefiWallet";
 
-/** Pages of the order book searched for one offer. The desk holds at most 100 offers. */
-const MAX_PAGES = 10;
+/** Pages of the order book searched for one offer. The desk holds at most 500 offers of 20 per page. */
+const MAX_PAGES = 25;
 
 /** Most offers pushed in one round. */
 const MAX_ADVANCE_PER_ROUND = 5;
