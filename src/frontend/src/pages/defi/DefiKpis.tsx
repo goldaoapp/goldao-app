@@ -9,9 +9,9 @@ function Kpi({
   caption,
 }: { label: string; value: string; caption: string }) {
   return (
-    <div className={cn(panel, "flex flex-col gap-0.5 p-3")}>
+    <div className={cn(panel, "flex flex-col gap-0 px-3 py-2")}>
       <span className={cn(eyebrow, inkFaint, "text-[10px]")}>{label}</span>
-      <b className="font-display text-xl font-semibold tabular-nums text-[color:var(--term-ink)]">
+      <b className="font-display text-lg font-semibold leading-tight tabular-nums text-[color:var(--term-ink)]">
         {value}
       </b>
       <small className={cn("font-mono text-[11px]", inkFaint)}>{caption}</small>
@@ -22,10 +22,8 @@ function Kpi({
 /** The two reference prices, in ICP per GOLDAO: ICPSwap now and the last trade of the desk. */
 function PriceKpi({ swap, last }: { swap: string; last: string }) {
   return (
-    <div className={cn(panel, "flex flex-col gap-1 p-3")}>
-      <span className={cn(eyebrow, inkFaint, "text-[10px]")}>
-        GOLDAO price (ICP)
-      </span>
+    <div className={cn(panel, "flex flex-col gap-0.5 px-3 py-2")}>
+      <span className={cn(eyebrow, inkFaint, "text-[10px]")}>Price (ICP)</span>
       <dl className="flex flex-col gap-0.5 font-mono text-[13px] text-[color:var(--term-ink)]">
         {[
           ["ICPSwap", swap],
@@ -56,16 +54,14 @@ export default function DefiKpis() {
   return (
     <>
       <div className="hidden grid-cols-5 gap-3 md:grid">
-        <Kpi label="Open offers" value={offers} caption="waiting for a taker" />
-        <Kpi label="GOLDAO for sale" value={goldao} caption="in open offers" />
-        <Kpi label="ICP for sale" value={icp} caption="in open offers" />
+        <Kpi label="Open offers" value={offers} caption="waiting" />
+        <Kpi label="GOLDAO for sale" value={goldao} caption="in offers" />
+        <Kpi label="ICP for sale" value={icp} caption="in offers" />
         <Kpi
           label="Volume 7D"
           value={volume}
           caption={
-            s
-              ? `${fmtAmount(s.goldao7d, "GOLDAO")} GOLDAO, last 7 days`
-              : "last 7 days"
+            s ? `${fmtAmount(s.goldao7d, "GOLDAO")} GOLDAO` : "last 7 days"
           }
         />
         <PriceKpi swap={swap} last={last} />
