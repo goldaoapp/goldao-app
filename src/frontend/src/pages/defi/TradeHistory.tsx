@@ -4,7 +4,7 @@ import { shortPrincipal } from "@/lib/common-format";
 import {
   activityLabel,
   fmtDateNs,
-  fmtPrice,
+  fmtRate,
   icpBlockUrl,
 } from "@/lib/defi-format";
 import {
@@ -87,7 +87,7 @@ function Trades() {
               "Time",
               "GOLDAO",
               "ICP",
-              "Price (ICP)",
+              "GOLDAO per ICP",
               "Ledger blocks",
             ].map((h) => (
               <th
@@ -118,7 +118,7 @@ function Trades() {
                 <TokenAmount asset="ICP" amount={t.icp} />
               </td>
               <td className="whitespace-nowrap px-3 py-2.5">
-                {fmtPrice(Number(t.icp) / Math.max(1, Number(t.goldao)))}
+                {fmtRate(Number(t.goldao) / Math.max(1, Number(t.icp)))}
               </td>
               <td
                 className={cn("whitespace-nowrap px-3 py-2.5 pr-5", inkFaint)}
