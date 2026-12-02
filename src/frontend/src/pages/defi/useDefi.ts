@@ -3,7 +3,12 @@ import { useAuth } from "@/context/AuthContext";
 import { loadEnv } from "@/hooks/useBackendActor";
 import { POLL, POOLS } from "@/lib/api";
 import { DEFI_CANISTER } from "@/lib/defi-actions";
-import { type Asset, swapDirection, takerLegs } from "@/lib/defi-format";
+import {
+  type Asset,
+  mergeOfferPages,
+  swapDirection,
+  takerLegs,
+} from "@/lib/defi-format";
 import { getPoolQuote, getPoolRatio } from "@/lib/icpswap-quote";
 import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -44,16 +49,31 @@ export function useDefiSummary() {
   });
 }
 
-/** One page of open offers of one side, best price first. */
-export function useOpenOffers(side: Side, page: number) {
+/** Offers per page of the backend. */
+const PAGE_SIZE = 20;
+
+/** The best `count` open offers of one side, best price first. More pages are read as the count grows. */
+export function useOpenOffers(side: Side, count: number) {
   const { actor } = useAuth();
-  return useQuery({
-    queryKey: [KEY, "open", side, page],
-    queryFn: () => actor!.defiOpenOffers(side, BigInt(page)),
-    enabled: !!actor,
-    refetchInterval: REFRESH,
-    placeholderData: keepPreviousData,
+  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const results = useQueries({
+    queries: Array.from({ length: pages }, (_, page) => ({
+      queryKey: [KEY, "open", side, page],
+      queryFn: () => actor!.defiOpenOffers(side, BigInt(page)),
+      enabled: !!actor,
+      refetchInterval: REFRESH,
+      placeholderData: keepPreviousData,
+    })),
   });
+  return {
+    offers: mergeOfferPages(
+      results.map((r) => r.data?.offers ?? []),
+      count,
+    ),
+    total: Number(results[0]?.data?.total ?? 0n),
+    isLoading: results[0].isLoading,
+    isError: results.some((r) => r.isError),
+  };
 }
 
 /** Offers of the signed-in person, as maker or as taker. Empty when signed out. */
