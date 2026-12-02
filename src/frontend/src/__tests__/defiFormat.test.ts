@@ -11,13 +11,13 @@ import {
   deltaVsSwap,
   fmtAmount,
   fmtMore,
-  fmtPrice,
+  fmtRate,
   icpBlockUrl,
   isPending,
   isTradable,
   isUnbounded,
   needsAdvance,
-  priceOf,
+  rateOf,
   statusInfo,
   swapDirection,
   takerLegs,
@@ -55,14 +55,14 @@ describe("fmtAmount", () => {
 });
 
 describe("offer maths", () => {
-  it("prices in ICP per GOLDAO whatever the side", () => {
-    expect(fmtPrice(priceOf(offer()))).toBe("0.00260");
+  it("rates in GOLDAO per ICP whatever the side", () => {
+    expect(fmtRate(rateOf(offer()))).toBe("384.6");
     const sellIcp = offer({
       side: SELL_ICP,
       sellAmount: 260n * E8S,
       askAmount: 100_000n * E8S,
     });
-    expect(fmtPrice(priceOf(sellIcp))).toBe("0.00260");
+    expect(fmtRate(rateOf(sellIcp))).toBe("384.6");
   });
 
   it("shows what the taker pays and gets", () => {
