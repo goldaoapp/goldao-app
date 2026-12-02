@@ -1,4 +1,5 @@
 import {
+  afterReleaseFee,
   cooldownMinutes,
   deltaVsSwap,
   fmtAmount,
@@ -9,6 +10,7 @@ import {
   takerLegs,
   timeLeft,
 } from "@/lib/defi-format";
+import { SEND_FEE } from "@/lib/defi-wallet";
 import { inkFaint } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
@@ -41,7 +43,10 @@ export default function OfferList({
       pay,
       price: priceOf(o),
       swapOut: quotes[i] ?? null,
-      delta: deltaVsSwap(get.amount, quotes[i]),
+      delta: deltaVsSwap(
+        afterReleaseFee(get.amount, SEND_FEE[get.asset]),
+        quotes[i],
+      ),
       mine: me !== null && o.maker.toText() === me,
       tradable: isTradable(o, nowMs),
       wait: cooldownMinutes(o.acceptAfter, nowMs),
