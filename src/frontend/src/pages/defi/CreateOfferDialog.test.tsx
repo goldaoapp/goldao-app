@@ -35,6 +35,11 @@ beforeEach(() => {
 afterEach(cleanup);
 
 const open = () => render(<CreateOfferDialog open onClose={() => {}} />);
+// Most cases start from a GOLDAO sale, so they switch away from the default side first.
+const openSellGoldao = () => {
+  open();
+  fireEvent.click(screen.getByRole("button", { name: "Sell GOLDAO" }));
+};
 const type = (label: RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const publish = () =>
@@ -42,7 +47,7 @@ const publish = () =>
 
 describe("CreateOfferDialog", () => {
   it("shows what gets locked, the fees and what comes back if cancelled", () => {
-    open();
+    openSellGoldao();
     type(/You sell/, "100");
     type(/You ask/, "0.26");
     expect(screen.getByText("Locked in escrow")).toBeTruthy();
@@ -53,7 +58,7 @@ describe("CreateOfferDialog", () => {
   });
 
   it("refuses amounts outside the limits of the desk without calling anything", () => {
-    open();
+    openSellGoldao();
     type(/You sell/, "10");
     type(/You ask/, "0.26");
     publish();
@@ -65,7 +70,7 @@ describe("CreateOfferDialog", () => {
 
   it("publishes with the chosen side, amounts and expiry", async () => {
     create.mockResolvedValue({ ok: true, id: 12n });
-    open();
+    openSellGoldao();
     type(/You sell/, "100");
     type(/You ask/, "0.26");
     fireEvent.click(screen.getByRole("button", { name: "30 days" }));
@@ -83,7 +88,7 @@ describe("CreateOfferDialog", () => {
 
   it("has no expiry by default and sends zero seconds", async () => {
     create.mockResolvedValue({ ok: true, id: 3n });
-    open();
+    openSellGoldao();
     expect(
       screen
         .getByRole("button", { name: "No expiry" })
@@ -96,19 +101,25 @@ describe("CreateOfferDialog", () => {
     expect(create.mock.calls[0][0].expiresInSeconds).toBe(0n);
   });
 
-  it("switching to Sell ICP clears the amounts and uses ICP limits", () => {
+  it("starts on Buy GOLDAO and switching sides clears the amounts", () => {
     open();
-    type(/You sell/, "100");
-    fireEvent.click(screen.getByRole("button", { name: "Sell ICP" }));
+    expect(
+      screen
+        .getByRole("button", { name: "Buy GOLDAO" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(screen.getByLabelText(/You sell \(ICP\)/)).toBeTruthy();
+    type(/You sell/, "1");
+    fireEvent.click(screen.getByRole("button", { name: "Sell GOLDAO" }));
     expect((screen.getByLabelText(/You sell/) as HTMLInputElement).value).toBe(
       "",
     );
-    expect(screen.getByLabelText(/You sell \(ICP\)/)).toBeTruthy();
+    expect(screen.getByLabelText(/You sell \(GOLDAO\)/)).toBeTruthy();
   });
 
   it("blocks the button when the wallet cannot cover the amount and both fees", () => {
     balances = { GOLDAO: 100n * E8S, ICP: 0n };
-    open();
+    openSellGoldao();
     type(/You sell/, "100");
     type(/You ask/, "0.26");
     expect(screen.getByRole("alert").textContent).toContain(
@@ -129,7 +140,7 @@ describe("CreateOfferDialog", () => {
       code: "rejected",
       message: "You have too many active offers.",
     });
-    open();
+    openSellGoldao();
     type(/You sell/, "100");
     type(/You ask/, "0.26");
     publish();
