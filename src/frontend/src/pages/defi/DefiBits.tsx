@@ -3,6 +3,7 @@ import {
   type Asset,
   type Tone,
   fmtAmount,
+  fmtDeltaShort,
   fmtMore,
   statusInfo,
 } from "@/lib/defi-format";
@@ -55,10 +56,13 @@ export function DeltaChip({
   delta,
   swapOut,
   asset,
+  compact = false,
 }: {
   delta: number | null;
   swapOut?: bigint | null;
   asset?: Asset;
+  /** "+1.5%" or "−8.8%" instead of "+1.5% more" or "8.8% less". */
+  compact?: boolean;
 }) {
   if (delta === null) {
     return (
@@ -76,7 +80,7 @@ export function DeltaChip({
       : "Compared with swapping the same payment on ICPSwap right now, price impact included";
   return (
     <Chip tone={delta > 0 ? "good" : "mute"} title={title}>
-      {fmtMore(delta)}
+      {compact ? fmtDeltaShort(delta) : fmtMore(delta)}
     </Chip>
   );
 }
