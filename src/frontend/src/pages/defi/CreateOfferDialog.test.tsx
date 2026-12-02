@@ -54,7 +54,7 @@ describe("CreateOfferDialog", () => {
     // 100 GOLDAO minus the 10 GOLDAO fee of the release.
     expect(screen.getByText("90 GOLDAO")).toBeTruthy();
     expect(screen.getByText("20 GOLDAO")).toBeTruthy();
-    expect(screen.getByText(/Your price: 0.00260/)).toBeTruthy();
+    expect(screen.getByText(/Your rate: 384.6/)).toBeTruthy();
   });
 
   it("refuses amounts outside the limits of the desk without calling anything", () => {
