@@ -70,7 +70,7 @@ describe("OfferList", () => {
       asks: [ask({ sellAmount: 105n * E8S, askAmount: E8S / 10n })],
       askQuotes: [100n * E8S],
     });
-    expect(within(table()).getByText("\u22125.0%")).toBeTruthy();
+    expect(within(table()).getByText("\u22125.2%")).toBeTruthy();
   });
 
   it("lists the sell offers above the middle and the buy offers below it", () => {
