@@ -17,14 +17,11 @@ module {
   // Amount limits of one offer, per asset, in e8s. Both limits apply to the same offer. There is no
   // practical maximum: a maker can only offer what the wallet holds.
   public let NO_LIMIT : Nat = 100_000_000_000_000_000_000;
-  public let GOLDAO_MIN : Nat = 10_000_000_000;
+  public let GOLDAO_MIN : Nat = 50_000_000_000;
   public let GOLDAO_MAX : Nat = NO_LIMIT;
   public let ICP_MIN : Nat = 10_000_000;
   public let ICP_MAX : Nat = NO_LIMIT;
 
-  // Total held in escrow per asset, in e8s. Not limited either.
-  public let ESCROW_CAP_GOLDAO : Nat = NO_LIMIT;
-  public let ESCROW_CAP_ICP : Nat = NO_LIMIT;
   public let MAX_ACTIVE_OFFERS : Nat = 500;
   public let MAX_ACTIVE_PER_PRINCIPAL : Nat = 5;
   public let MAX_RECORDS : Nat = 1_000;
@@ -47,8 +44,11 @@ module {
   public let RETRY_WINDOW_NS : Nat64 = 72_000_000_000_000;
   // An in-memory lock is ignored after this time.
   public let LOCK_STALE_NS : Int = 600_000_000_000;
-  // A pending payment older than this can be resolved by the admin before the retry window ends.
-  public let EARLY_RESOLVE_NS : Int = 600_000_000_000;
+  // An unanswered payment can be reopened by the admin only after this long, when no old call can
+  // still reach the ledger.
+  public let REOPEN_AFTER_NS : Nat64 = 90_000_000_000_000;
+  // A taker authorization must stay valid for at least this long to be accepted.
+  public let ALLOWANCE_MARGIN_NS : Nat = 300_000_000_000;
 
   // Creating and accepting offers work only on this canister. Any other deployment is read only.
   public let PRODUCTION_CANISTER : Text = "epksw-wiaaa-aaaad-agwna-cai";
