@@ -2,6 +2,7 @@ import {
   type Asset,
   BOOK_PACK,
   afterReleaseFee,
+  afterTakerFees,
   cooldownMinutes,
   deltaVsSwap,
   fmtAmount,
@@ -93,7 +94,7 @@ export default function OfferList({
     isAsk: boolean,
   ): Row[] =>
     list.map((o, i) => {
-      const { get } = takerLegs(o);
+      const { get, pay } = takerLegs(o);
       const { goldao, icp } = goldaoIcp(o);
       return {
         o,
@@ -101,7 +102,11 @@ export default function OfferList({
         goldao,
         icp,
         delta: deltaVsSwap(
-          afterReleaseFee(get.amount, SEND_FEE[get.asset]),
+          afterTakerFees(
+            afterReleaseFee(get.amount, SEND_FEE[get.asset]),
+            pay.amount,
+            SEND_FEE[pay.asset],
+          ),
           quotes[i],
         ),
         swapOut: quotes[i] ?? null,
