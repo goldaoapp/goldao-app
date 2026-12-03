@@ -56,10 +56,6 @@ module {
     switch (a) { case (#goldao) Cfg.GOLDAO_MAX; case (#icp) Cfg.ICP_MAX };
   };
 
-  func escrowCapOf(a : Asset) : Nat {
-    switch (a) { case (#goldao) Cfg.ESCROW_CAP_GOLDAO; case (#icp) Cfg.ESCROW_CAP_ICP };
-  };
-
   // Subaccounts and memos
 
   // Escrow account of an offer: tag 0x01, then the id in 8 bytes (big endian), then zeros.
@@ -138,20 +134,20 @@ module {
     n;
   };
 
-  // Funds held in escrow for one asset: the amount offered of every offer that is not closed.
-  public func escrowTotal(st : DefiState, a : Asset) : Nat {
-    var total = 0;
+  // An open offer past its expiry that nobody has advanced yet. With an owner, only that owner's.
+  public func expiredOpen(st : DefiState, owner : ?Principal, now : Int) : ?Offer {
     for (o in st.offers.values()) {
-      if (not isClosed(o.status) and sellAsset(o.side) == a) total += o.sellAmount;
+      let mine = switch (owner) { case (?p) o.maker == p; case null true };
+      if (mine and isExpired(o, now)) {
+        switch (o.status) { case (#Open) return ?o; case (_) {} };
+      };
     };
-    total;
+    null;
   };
 
-  public func capsError(st : DefiState, maker : Principal, side : Side, sellAmount : Nat) : ?Text {
+  public func capsError(st : DefiState, maker : Principal) : ?Text {
     if (activeCount(st) >= Cfg.MAX_ACTIVE_OFFERS) return ?"The desk is full. Try again later.";
     if (activeCountOf(st, maker) >= Cfg.MAX_ACTIVE_PER_PRINCIPAL) return ?"You have too many active offers.";
-    let a = sellAsset(side);
-    if (escrowTotal(st, a) + sellAmount > escrowCapOf(a)) return ?"The desk cannot hold more of this asset right now.";
     null;
   };
 
