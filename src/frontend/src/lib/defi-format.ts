@@ -135,6 +135,16 @@ export function deltaVsSwap(
   return ((Number(receive) - Number(swapOut)) / Number(swapOut)) * 100;
 }
 
+/** What the taker really gets per unit paid once their own two fees (authorize and pay) are counted. */
+export function afterTakerFees(
+  receive: bigint,
+  pay: bigint,
+  payFee: bigint,
+): bigint {
+  const spent = pay + 2n * payFee;
+  return spent > 0n ? (receive * pay) / spent : receive;
+}
+
 /** Offers shown per side of the order book, and how many more each "Show more" adds. */
 export const BOOK_PACK = 10;
 
