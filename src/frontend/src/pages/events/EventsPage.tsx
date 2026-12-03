@@ -131,8 +131,7 @@ export default function EventsPage() {
   const events = useMemo(
     () =>
       (pipeline?.events ?? []).filter(
-        (e) =>
-          e.severity !== "error" && (filter === "all" || e.source === filter),
+        (e) => filter === "all" || e.source === filter,
       ),
     [pipeline, filter],
   );
