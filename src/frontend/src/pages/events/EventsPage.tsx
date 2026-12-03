@@ -118,7 +118,10 @@ export default function EventsPage() {
   }, [load]);
 
   const alerts = useMemo(
-    () => (pipeline ? deriveAlerts(pipeline) : []),
+    () =>
+      pipeline
+        ? deriveAlerts(pipeline).filter((a) => a.severity !== "error")
+        : [],
     [pipeline],
   );
   const outlook = useMemo(
@@ -128,7 +131,8 @@ export default function EventsPage() {
   const events = useMemo(
     () =>
       (pipeline?.events ?? []).filter(
-        (e) => filter === "all" || e.source === filter,
+        (e) =>
+          e.severity !== "error" && (filter === "all" || e.source === filter),
       ),
     [pipeline, filter],
   );
