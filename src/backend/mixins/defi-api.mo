@@ -152,7 +152,29 @@ mixin (
   func dReopen(o : Types.Offer, taker : Principal, reason : Text) {
     o.status := #Open;
     o.acceptAfter := Time.now() + Cfg.ACCEPT_COOLDOWN_NS;
-    dLog(o.id, taker, "accept_failed", reason);
+    dEvent(o.id, #warning, "accept_failed", reason);
+  };
+
+  // Starts the refund of an offer that expired.
+  func dExpire(o : Types.Offer, by : Principal) : async () {
+    o.status := #Refunding({ stamp = Defi.stampOf(Time.now()) });
+    dLog(o.id, by, "expired", "The offer expired and the refund was started.");
+    await dRefund(o.id);
+  };
+
+  // When a limit is reached because of expired offers nobody has advanced, one of them is closed
+  // here so the new offer can take its place.
+  func dReclaim(maker : Principal) : async () {
+    let own = Defi.activeCountOf(defiState, maker) >= Cfg.MAX_ACTIVE_PER_PRINCIPAL;
+    if (not own and Defi.activeCount(defiState) < Cfg.MAX_ACTIVE_OFFERS) return;
+    let found = Defi.expiredOpen(defiState, if own ?maker else null, Time.now());
+    switch (found) {
+      case (?o) {
+        if (not dTryLock(o.id)) return;
+        try { await dExpire(o, maker) } finally { dUnlock(o.id) };
+      };
+      case null {};
+    };
   };
 
   // Null when the taker has enough balance and a valid authorization for the ask and its fee.
@@ -166,7 +188,7 @@ mixin (
     switch (balance, allowance) {
       case (?b, ?a) {
         if (b < need) return ?"Not enough balance.";
-        let expired = switch (a.expires_at) { case (?t) t.toNat() <= Time.now().toNat(); case null false };
+        let expired = switch (a.expires_at) { case (?t) t.toNat() <= Time.now().toNat() + Cfg.ALLOWANCE_MARGIN_NS; case null false };
         if (a.allowance < need or expired) return ?"The authorization is missing, too small or expired.";
         null;
       };
@@ -280,7 +302,8 @@ mixin (
     switch (Defi.expiryError(expiresInSeconds * 1_000_000_000)) { case (?e) return #err(e); case null {} };
     let lifetime : Int = if (expiresInSeconds == 0) Cfg.NO_EXPIRY_NS else expiresInSeconds * 1_000_000_000;
     Defi.prune(defiState);
-    switch (Defi.capsError(defiState, caller, side, sellAmount)) { case (?e) return #err(e); case null {} };
+    await dReclaim(caller);
+    switch (Defi.capsError(defiState, caller)) { case (?e) return #err(e); case null {} };
     let id = defiState.nextId;
     defiState.nextId += 1;
     let offer : Types.Offer = {
@@ -372,11 +395,7 @@ mixin (
         };
         case (#Paid(_)) { await dPayout(id) };
         case (#Refunding(_)) { await dRefund(id) };
-        case (#Open) {
-          o.status := #Refunding({ stamp = Defi.stampOf(Time.now()) });
-          dLog(id, caller, "expired", "The offer expired and the refund was started.");
-          await dRefund(id);
-        };
+        case (#Open) { await dExpire(o, caller) };
         case (_) {};
       };
     } finally { dUnlock(id) };
@@ -498,7 +517,10 @@ mixin (
             case (#ask) {
               switch (askBlock, r.taker) {
                 case (?b, ?t) { o.status := #Paid({ taker = t; askBlock = b; payoutStamp = Defi.stampOf(now) }); await dPayout(id) };
-                case (null, _) { o.status := #Open };
+                case (null, _) {
+                  if (Defi.stampOf(now) < r.stamp + Cfg.REOPEN_AFTER_NS) return #err("Too early to reopen this offer.");
+                  o.status := #Open;
+                };
                 case (_, null) return #err("The offer has no taker.");
               };
             };
@@ -539,14 +561,6 @@ mixin (
                 case (#ask) {};
               };
             };
-          };
-        };
-        // An ask without answer that is too old to wait for. The taker authorization has expired.
-        case (#Locked(d)) {
-          if (now - d.at < Cfg.EARLY_RESOLVE_NS) return #err("Too early to resolve this offer.");
-          switch (askBlock) {
-            case (?b) { o.status := #Paid({ taker = d.taker; askBlock = b; payoutStamp = Defi.stampOf(now) }); await dPayout(id) };
-            case null { o.status := #Open };
           };
         };
         case (_) return #err("Nothing to resolve.");
