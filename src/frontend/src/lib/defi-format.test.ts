@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OfferView } from "../backend";
 import {
+  afterTakerFees,
   fmtDeltaShort,
   fmtRate,
   lastTradeRate,
@@ -90,5 +91,14 @@ describe("fmtRate", () => {
   it("shows one decimal below 1,000 and whole numbers with a separator above", () => {
     expect(fmtRate(392.24)).toBe("392.2");
     expect(fmtRate(1234.6)).toBe("1,235");
+  });
+});
+
+describe("afterTakerFees", () => {
+  it("lowers the amount by the taker's two fees", () => {
+    expect(afterTakerFees(1000n, 10_000n, 100n)).toBe(980n);
+  });
+  it("keeps the amount when nothing is paid", () => {
+    expect(afterTakerFees(1000n, 0n, 0n)).toBe(1000n);
   });
 });
