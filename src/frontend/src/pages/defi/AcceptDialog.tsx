@@ -9,6 +9,7 @@ import {
 import type { AcceptStep } from "@/lib/defi-actions";
 import {
   afterReleaseFee,
+  afterTakerFees,
   deltaVsSwap,
   fmtAmount,
   fmtRate,
@@ -82,7 +83,7 @@ function Body({
   const { get, pay } = takerLegs(seen);
   const payFee = SEND_FEE[pay.asset];
   const net = afterReleaseFee(get.amount, SEND_FEE[get.asset]);
-  const delta = deltaVsSwap(net, swapOut);
+  const delta = deltaVsSwap(afterTakerFees(net, pay.amount, payFee), swapOut);
   const have = balances?.[pay.asset];
   const short = have !== undefined && have < pay.amount + payFee;
   const busy = stage.kind === "working";
