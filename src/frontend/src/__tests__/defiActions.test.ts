@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DefiConfig, OfferView, Side } from "../backend";
 import {
+  ALLOWANCE_MIN_LIFE_MS,
   APPROVE_TTL_MS,
   type AcceptDeps,
   type CreateDeps,
@@ -367,7 +368,8 @@ describe("guards across operations", () => {
     });
     await runAccept(d, seen);
     expect(ttl).toBe(APPROVE_TTL_MS);
-    expect(APPROVE_TTL_MS).toBe(300_000);
+    expect(APPROVE_TTL_MS).toBe(600_000);
+    expect(ALLOWANCE_MIN_LIFE_MS).toBeGreaterThan(300_000);
   });
 
   it("does not run two offers or an offer and a send at the same time", async () => {
