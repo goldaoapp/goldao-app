@@ -64,10 +64,10 @@ export default function DefiPage() {
       return "Preview mode: this is not the production app, so offers cannot be created or accepted here. You can browse.";
     }
     if (config.pause === PauseReason.admin) {
-      return "The desk is paused. Creating and accepting offers is off. Cancelling and refunds keep working.";
+      return "The desk is paused. Creating and accepting offers is off. Cancelling your own offers keeps working.";
     }
     if (config.pause === PauseReason.badFee) {
-      return "The desk paused itself because a ledger changed its fee. Creating and accepting offers is off. Cancelling and refunds keep working.";
+      return "The desk paused itself because a ledger changed its fee. Creating and accepting offers is off. Cancelling your own offers keeps working.";
     }
     if (!config.ledgersChecked) {
       return "The desk is not open yet. It opens after the ledgers are verified.";
