@@ -21,10 +21,10 @@ export const DEFI_SPENDER_SUB: Uint8Array = (() => {
 const MIN_LIFE_MS = 90_000;
 
 /** The authorization for a payment ends by itself after this long, used or not. */
-export const APPROVE_TTL_MS = 5 * 60_000;
+export const APPROVE_TTL_MS = 10 * 60_000;
 
 /** An existing authorization that ends sooner than this is replaced instead of reused. */
-export const ALLOWANCE_MIN_LIFE_MS = 2 * 60_000;
+export const ALLOWANCE_MIN_LIFE_MS = 6 * 60_000;
 
 export type Failure = { ok: false; code: string; message: string };
 export type Pass = { ok: true };
