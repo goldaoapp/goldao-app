@@ -10,6 +10,7 @@ import {
   cooldownMinutes,
   deltaVsSwap,
   fmtAmount,
+  fmtBps,
   fmtMore,
   fmtRate,
   icpBlockUrl,
@@ -20,7 +21,9 @@ import {
   rateOf,
   statusInfo,
   swapDirection,
+  swapFeeOf,
   takerLegs,
+  takerReceives,
   timeLeft,
 } from "../lib/defi-format";
 
@@ -223,5 +226,23 @@ describe("no expiry, no maximum and explorer link", () => {
     expect(icpBlockUrl(40829189n)).toBe(
       "https://dashboard.internetcomputer.org/tokens/tx/40829189",
     );
+  });
+});
+
+describe("swap fee", () => {
+  it("takes basis points of the amount and waives it when it does not cover the ledger fee", () => {
+    const GOLDAO_FEE = 1_000_000_000n;
+    expect(swapFeeOf(1000n * E8S, GOLDAO_FEE, 30n)).toBe(0n);
+    expect(swapFeeOf(5000n * E8S, GOLDAO_FEE, 30n)).toBe(15n * E8S);
+    expect(takerReceives(5000n * E8S, GOLDAO_FEE, 30n)).toBe(4975n * E8S);
+    expect(takerReceives(1000n * E8S, GOLDAO_FEE, 30n)).toBe(990n * E8S);
+    expect(takerReceives(10n * E8S, 10_000n, 30n)).toBe(996_990_000n);
+    expect(takerReceives(5000n * E8S, GOLDAO_FEE, 0n)).toBe(4990n * E8S);
+  });
+  it("formats basis points as a percentage", () => {
+    expect(fmtBps(30n)).toBe("0.3%");
+    expect(fmtBps(25n)).toBe("0.25%");
+    expect(fmtBps(100n)).toBe("1%");
+    expect(fmtBps(0n)).toBe("0%");
   });
 });
