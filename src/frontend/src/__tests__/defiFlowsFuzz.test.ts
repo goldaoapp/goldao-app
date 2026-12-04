@@ -47,6 +47,8 @@ const config = (pause: string): DefiConfig =>
     icpLedger: ICP_LEDGER,
     pause,
     productionCanister: DEFI_CANISTER,
+    swapFeeBps: 30n,
+    treasury: "mkbc4-kaq3u-voc2z-j7yut-xgc3h-2gcgd-hfuzl-ss6uo-4q5q7-egfp4-qqe",
   }) as unknown as DefiConfig;
 
 const openOffer = (side: Side, sell: bigint, ask: bigint): OfferView =>
@@ -79,7 +81,13 @@ describe("accept and create under random faults", () => {
       const ask = goldaoSide
         ? BigInt(1 + Math.floor(rand() * 900)) * (E8S / 10n)
         : BigInt(50 + Math.floor(rand() * 4950)) * E8S;
-      const seen = { id: 7n, side, sellAmount: sell, askAmount: ask };
+      const seen = {
+        id: 7n,
+        side,
+        sellAmount: sell,
+        askAmount: ask,
+        feeBps: 30n,
+      };
       const payAsset = goldaoSide ? "ICP" : "GOLDAO";
       const need = ask + FEE[payAsset];
 
