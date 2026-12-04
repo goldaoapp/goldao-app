@@ -24,6 +24,7 @@ const actions = {
   escrowBalance: vi.fn(),
   resolve: vi.fn(),
   refund: vi.fn(),
+  sendSwapFee: vi.fn(),
   advance: vi.fn(),
 };
 vi.mock("@/context/AuthContext", () => ({
@@ -149,6 +150,16 @@ describe("AdminPanel", () => {
     expect(actions.refund).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
     await waitFor(() => expect(actions.refund).toHaveBeenCalledWith(42n));
+  });
+
+  it("sends a pending swap fee for the trade number typed", async () => {
+    render(<AdminPanel />);
+    fireEvent.change(
+      screen.getByLabelText("Number of the trade with a pending swap fee"),
+      { target: { value: "15" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send to treasury" }));
+    await waitFor(() => expect(actions.sendSwapFee).toHaveBeenCalledWith(15n));
   });
 
   it("shows the error of a failed admin call", async () => {
