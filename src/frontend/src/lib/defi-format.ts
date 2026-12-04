@@ -265,8 +265,24 @@ export function isPending(s: StatusView): boolean {
   );
 }
 
-/** Own offers that need a push: a transfer still pending, or an open offer past its expiry. */
-export function needsAdvance(o: OfferView, nowMs: number): boolean {
+/**
+ * Own offers that need a push: a transfer still pending, or an open offer past its expiry. With `me`,
+ * a deposit in progress is pushed only by its maker and a payment in progress only by its taker,
+ * the same rule the desk applies.
+ */
+export function needsAdvance(
+  o: OfferView,
+  nowMs: number,
+  me?: string,
+): boolean {
+  if (me !== undefined) {
+    if (o.status.__kind__ === "Creating" && o.maker.toText() !== me) {
+      return false;
+    }
+    if (o.status.__kind__ === "Locked" && o.taker?.toText() !== me) {
+      return false;
+    }
+  }
   if (isPending(o.status)) return true;
   return o.status.__kind__ === "Open" && nsToMs(o.expiresAt) <= nowMs;
 }
@@ -295,6 +311,8 @@ export function activityLabel(code: string): string {
       return "Escrow returned";
     case "resolved":
       return "Resolved by admin";
+    case "admin_refund":
+      return "Returned by admin";
     case "paused":
       return "Desk paused";
     case "resumed":
