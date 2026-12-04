@@ -350,12 +350,8 @@ export function termsProblem(
   if (input.askAmount < a.min || input.askAmount > a.max) {
     return `You can ask ${between(a.min, a.max, ask.asset)}.`;
   }
-  // Zero seconds means the offer does not expire.
   const lifeNs = input.expiresInSeconds * 1_000_000_000n;
-  if (
-    input.expiresInSeconds !== 0n &&
-    (lifeNs < config.minExpiryNs || lifeNs > config.maxExpiryNs)
-  ) {
+  if (lifeNs < config.minExpiryNs || lifeNs > config.maxExpiryNs) {
     return "Choose another expiry time.";
   }
   return null;
