@@ -6,7 +6,7 @@ import { ArrowLeftRight, ListOrdered } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { type OfferView, Side } from "../../backend";
 import OfferList from "./OfferList";
-import { useNow, useOpenOffers, useSwapQuotes } from "./useDefi";
+import { useDefiConfig, useNow, useOpenOffers, useSwapQuotes } from "./useDefi";
 
 /**
  * Open offers of both sides at once: the ones that sell GOLDAO above the middle and the ones that
@@ -26,6 +26,7 @@ export default function OfferBook({
   const askQuotes = useSwapQuotes(asks.offers);
   const bidQuotes = useSwapQuotes(bids.offers);
   const nowMs = useNow();
+  const { data: config } = useDefiConfig();
 
   const isLoading = asks.isLoading || bids.isLoading;
   const isError = asks.isError || bids.isError;
@@ -67,6 +68,7 @@ export default function OfferBook({
           bidQuotes={bidQuotes}
           nowMs={nowMs}
           me={me}
+          swapFeeBps={config?.swapFeeBps}
           action={action}
           onMoreAsks={
             asks.total > asks.offers.length
@@ -90,8 +92,8 @@ export default function OfferBook({
         vs ICPSwap compares what you would receive with swapping the same
         payment on ICPSwap right now. It uses ICPSwap's own quote for that exact
         amount, so price impact is included, and it counts the transfer fee of
-        the escrow. Green with a plus means you get more. Gray with a minus
-        means you get less.
+        the escrow and the swap fee. Green with a plus means you get more. Gray
+        with a minus means you get less.
       </p>
     </div>
   );
