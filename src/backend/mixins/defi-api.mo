@@ -105,7 +105,16 @@ mixin (
   // A fee change at the ledger pauses new offers and new accepts. Calls in progress are not touched.
   func dBadFee(id : Nat, leg : Text) {
     if (defiState.pause == #none) defiState.pause := #badFee;
+    defiState.ledgersChecked := false;
     dEvent(id, #critical, "bad_fee", "The ledger rejected the fee on the " # leg # " leg. The desk is paused.");
+  };
+
+  // A ledger call that succeeded after the offer had already moved on. Kept for the admin.
+  func dLate(id : Nat, answer : DAnswer, leg : Text) {
+    switch (answer) {
+      case (#done(block)) dEvent(id, #critical, "late_done", "The " # leg # " leg succeeded in block " # block.toText() # " after the offer had moved on.");
+      case (_) {};
+    };
   };
 
   func dReview(o : Types.Offer, leg : Types.Leg, taker : ?Principal, askBlock : ?Nat, stamp : Nat64) {
@@ -127,8 +136,8 @@ mixin (
     };
     let answer = dClassifyFrom(await DefiLedger.transferFrom(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.depositArgs(o, dMe<system>(), stamp)));
     switch (o.status) {
-      case (#Creating(d)) { if (d.stamp != stamp) return null };
-      case (_) return null;
+      case (#Creating(d)) { if (d.stamp != stamp) { dLate(id, answer, "deposit"); return null } };
+      case (_) { dLate(id, answer, "deposit"); return null };
     };
     switch (answer) {
       case (#done(_)) {
@@ -196,6 +205,16 @@ mixin (
     };
   };
 
+  // Whether both ledgers still charge the fees the desk was built for.
+  func dFeesMatch() : async { #same; #changed; #noAnswer } {
+    let g = await DefiLedger.feeOf(Cfg.GOLDAO_LEDGER);
+    let i = await DefiLedger.feeOf(Cfg.ICP_LEDGER);
+    switch (g, i) {
+      case (?gf, ?icf) { if (gf == Cfg.GOLDAO_FEE and icf == Cfg.ICP_FEE) #same else #changed };
+      case (_) #noAnswer;
+    };
+  };
+
   func dAsk(id : Nat, first : Bool) : async ?Text {
     let o = switch (defiState.offers.get(id)) { case (?o) o; case null return null };
     let (taker, stamp) = switch (o.status) { case (#Locked(d)) (d.taker, d.stamp); case (_) return null };
@@ -205,8 +224,8 @@ mixin (
     };
     let answer = dClassifyFrom(await DefiLedger.transferFrom(Defi.ledgerIdOf(Defi.askAsset(o.side)), Defi.askArgs(o, taker, stamp)));
     switch (o.status) {
-      case (#Locked(d)) { if (d.stamp != stamp or d.taker != taker) return null };
-      case (_) return null;
+      case (#Locked(d)) { if (d.stamp != stamp or d.taker != taker) { dLate(id, answer, "ask"); return null } };
+      case (_) { dLate(id, answer, "ask"); return null };
     };
     switch (answer) {
       case (#done(block)) {
@@ -235,8 +254,8 @@ mixin (
     };
     let answer = dClassifyTransfer(await DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.payoutArgs(o, taker, stamp)));
     switch (o.status) {
-      case (#Paid(d)) { if (d.payoutStamp != stamp) return };
-      case (_) return;
+      case (#Paid(d)) { if (d.payoutStamp != stamp) { dLate(id, answer, "payout"); return } };
+      case (_) { dLate(id, answer, "payout"); return };
     };
     switch (answer) {
       case (#done(block)) {
@@ -258,7 +277,6 @@ mixin (
       case (#sellIcp) (o.askAmount, o.sellAmount);
     };
     Defi.addTrade(defiState, { offerId = o.id; at = now; side = o.side; goldao; icp; askBlock; payoutBlock });
-    Defi.prune(defiState);
   };
 
   func dRefund(id : Nat) : async () {
@@ -270,8 +288,8 @@ mixin (
     };
     let answer = dClassifyTransfer(await DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.refundArgs(o, stamp)));
     switch (o.status) {
-      case (#Refunding(d)) { if (d.stamp != stamp) return };
-      case (_) return;
+      case (#Refunding(d)) { if (d.stamp != stamp) { dLate(id, answer, "refund"); return } };
+      case (_) { dLate(id, answer, "refund"); return };
     };
     switch (answer) {
       case (#done(block)) {
@@ -300,7 +318,7 @@ mixin (
     switch (Defi.termsError(side, sellAmount, askAmount)) { case (?e) return #err(e); case null {} };
     let now = Time.now();
     switch (Defi.expiryError(expiresInSeconds * 1_000_000_000)) { case (?e) return #err(e); case null {} };
-    let lifetime : Int = if (expiresInSeconds == 0) Cfg.NO_EXPIRY_NS else expiresInSeconds * 1_000_000_000;
+    let lifetime : Int = expiresInSeconds * 1_000_000_000;
     Defi.prune(defiState);
     await dReclaim(caller);
     switch (Defi.capsError(defiState, caller)) { case (?e) return #err(e); case null {} };
@@ -344,6 +362,15 @@ mixin (
       };
       case null {};
     };
+    // A fee change at a ledger is caught here, before the taker pays.
+    switch (await dFeesMatch()) {
+      case (#same) {};
+      case (#changed) {
+        dBadFee(id, "accept check");
+        return #err("The desk is paused.");
+      };
+      case (#noAnswer) return #err("The ledger did not answer. Try again.");
+    };
     // Everything may have changed during the checks.
     let now2 = Time.now();
     switch (Defi.acceptError(o, caller, expectedSide, expectedSell, expectedAsk, now2)) { case (?e) return #err(e); case null {} };
@@ -385,6 +412,13 @@ mixin (
       case (_) false;
     };
     if (not pending) return #err("Nothing to advance.");
+    // A deposit or a payment in progress can only be retried by its own payer or an admin, so a new
+    // authorization of that person is never spent by someone else.
+    switch (o.status) {
+      case (#Creating(_)) { if (caller != o.maker and not dIsAdmin(caller)) return #err("Only the maker can push this offer.") };
+      case (#Locked(d)) { if (caller != d.taker and not dIsAdmin(caller)) return #err("Only the taker can push this offer.") };
+      case (_) {};
+    };
     if (not dTryLock(id)) return #err("This offer is busy. Try again.");
     try {
       switch (o.status) {
@@ -499,6 +533,22 @@ mixin (
     };
   };
 
+  // Returns an open offer to its maker. The destination is always the stored maker.
+  public shared ({ caller }) func defiAdminRefund(id : Nat) : async Result.Result<Types.StatusView, Text> {
+    if (not dIsAdmin(caller)) return #err("Not allowed.");
+    let o = switch (defiState.offers.get(id)) { case (?o) o; case null return #err("Offer not found.") };
+    switch (o.status) {
+      case (#Open) {};
+      case (_) return #err("Only an open offer can be returned.");
+    };
+    if (not dTryLock(id)) return #err("This offer is busy. Try again.");
+    o.status := #Refunding({ stamp = Defi.stampOf(Time.now()) });
+    dLog(id, caller, "admin_refund", "An admin returned the offer to its maker.");
+    dEvent(id, #info, "admin_refund", "An admin returned the offer to its maker.");
+    try { await dRefund(id) } finally { dUnlock(id) };
+    dView(id);
+  };
+
   // Settles an offer that needs review. Funds only go to the accounts already stored in the offer.
   // For the legs of the escrow, its balance decides: the full amount is still there when the leg
   // did not happen, and anything less means it did. Funds sent to the account by others cannot
@@ -507,7 +557,9 @@ mixin (
   public shared ({ caller }) func defiAdminResolve(id : Nat, askBlock : ?Nat) : async Result.Result<Types.StatusView, Text> {
     if (not dIsAdmin(caller)) return #err("Not allowed.");
     let o = switch (defiState.offers.get(id)) { case (?o) o; case null return #err("Offer not found.") };
+    if (o.maker == caller or Defi.takerOf(o.status) == ?caller) return #err("An admin cannot resolve an offer of their own.");
     if (not dTryLock(id)) return #err("This offer is busy. Try again.");
+    var note = "An admin resolved this offer.";
     try {
       let before = o.status;
       let now = Time.now();
@@ -516,9 +568,14 @@ mixin (
           switch (r.leg) {
             case (#ask) {
               switch (askBlock, r.taker) {
-                case (?b, ?t) { o.status := #Paid({ taker = t; askBlock = b; payoutStamp = Defi.stampOf(now) }); await dPayout(id) };
+                case (?b, ?t) {
+                  note := "An admin confirmed the taker payment in block " # b.toText() # ".";
+                  o.status := #Paid({ taker = t; askBlock = b; payoutStamp = Defi.stampOf(now) });
+                  await dPayout(id);
+                };
                 case (null, _) {
                   if (Defi.stampOf(now) < r.stamp + Cfg.REOPEN_AFTER_NS) return #err("Too early to reopen this offer.");
+                  note := "An admin found no taker payment and opened the offer again.";
                   o.status := #Open;
                 };
                 case (_, null) return #err("The offer has no taker.");
@@ -565,8 +622,8 @@ mixin (
         };
         case (_) return #err("Nothing to resolve.");
       };
-      dEvent(id, #info, "resolved", "An admin resolved this offer.");
-      dLog(id, caller, "resolved", "An admin resolved this offer.");
+      dEvent(id, #info, "resolved", note);
+      dLog(id, caller, "resolved", note);
     } finally { dUnlock(id) };
     dView(id);
   };
