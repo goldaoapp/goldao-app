@@ -131,6 +131,8 @@ module {
     ledgersChecked : Bool;
     productionCanister : Text;
     enforceCanister : Bool;
+    swapFeeBps : Nat;
+    treasury : Text;
   };
 
   public type AdminView = {
