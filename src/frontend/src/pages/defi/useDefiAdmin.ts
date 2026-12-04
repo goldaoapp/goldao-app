@@ -32,6 +32,7 @@ export type AdminActions = {
   verifyLedgers: () => Promise<void>;
   escrowBalance: (id: bigint) => Promise<bigint>;
   resolve: (id: bigint, askBlock: bigint | null) => Promise<void>;
+  refund: (id: bigint) => Promise<void>;
   advance: (id: bigint) => Promise<void>;
 };
 
@@ -71,6 +72,10 @@ export function useAdminActions(): AdminActions {
       run(async (a) => unwrap(await a.defiAdminEscrowBalance(id))),
     resolve: (id, askBlock) =>
       run(async (a) => unwrap(await a.defiAdminResolve(id, askBlock))).then(
+        () => undefined,
+      ),
+    refund: (id) =>
+      run(async (a) => unwrap(await a.defiAdminRefund(id))).then(
         () => undefined,
       ),
     advance: (id) =>
