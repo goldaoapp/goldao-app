@@ -38,11 +38,11 @@ const fail = (code: string, message: string): Failure => ({
 const sameBytes = (a: Uint8Array, b: Uint8Array) =>
   a.length === b.length && a.every((v, i) => v === b[i]);
 
-/** What the person saw on screen when they chose the offer. */
+/** What the person saw on screen when they chose the offer, including the swap fee shown. */
 export type SeenOffer = Pick<
   OfferView,
   "id" | "side" | "sellAmount" | "askAmount"
->;
+> & { feeBps: bigint };
 
 /** Config values that must match this app's own constants before any funds are touched. */
 export function checkConfig(
@@ -130,6 +130,7 @@ export type AcceptDeps = {
     side: Side,
     sell: bigint,
     ask: bigint,
+    feeBps: bigint,
   ) => Promise<{ ok: true; status: StatusView } | { ok: false; err: string }>;
   now: () => number;
   onStep?: (step: AcceptStep) => void;
@@ -176,6 +177,9 @@ async function gate(
   ]);
   const c = checkConfig(config, prod);
   if (!c.ok) return c;
+  if (config.swapFeeBps !== seen.feeBps) {
+    return fail("fee", "The swap fee changed. Review the offer again.");
+  }
   return checkOffer(seen, offer, deps.me, deps.now());
 }
 
@@ -246,6 +250,7 @@ export async function runAccept(
       seen.side,
       seen.sellAmount,
       seen.askAmount,
+      seen.feeBps,
     );
     if (!res.ok) return fail("rejected", clean(res.err));
     return { ok: true, status: res.status };
