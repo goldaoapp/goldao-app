@@ -292,6 +292,36 @@ export function afterReleaseFee(amount: bigint, fee: bigint): bigint {
   return amount > fee ? amount - fee : 0n;
 }
 
+/**
+ * Swap fee of a trade, as the desk computes it: basis points of the amount sold, and zero when it
+ * would not cover the ledger fee of sending it to the treasury.
+ */
+export function swapFeeOf(
+  amount: bigint,
+  ledgerFee: bigint,
+  bps: bigint,
+): bigint {
+  const c = (amount * bps) / 10_000n;
+  return c > ledgerFee ? c : 0n;
+}
+
+/** What the taker receives from the escrow: the amount minus the ledger fee and the swap fee. */
+export function takerReceives(
+  amount: bigint,
+  ledgerFee: bigint,
+  bps: bigint,
+): bigint {
+  const cost = ledgerFee + swapFeeOf(amount, ledgerFee, bps);
+  return amount > cost ? amount - cost : 0n;
+}
+
+/** Basis points as a percentage: 30n -> "0.3%". */
+export function fmtBps(bps: bigint): string {
+  const whole = bps / 100n;
+  const rest = (bps % 100n).toString().padStart(2, "0").replace(/0+$/, "");
+  return rest ? `${whole}.${rest}%` : `${whole}%`;
+}
+
 /** Operation log codes written by the backend, as short labels. */
 export function activityLabel(code: string): string {
   switch (code) {
@@ -313,6 +343,8 @@ export function activityLabel(code: string): string {
       return "Resolved by admin";
     case "admin_refund":
       return "Returned by admin";
+    case "swap_fee":
+      return "Swap fee to treasury";
     case "paused":
       return "Desk paused";
     case "resumed":
