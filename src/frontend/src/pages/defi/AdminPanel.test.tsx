@@ -23,6 +23,7 @@ const actions = {
   verifyLedgers: vi.fn(),
   escrowBalance: vi.fn(),
   resolve: vi.fn(),
+  refund: vi.fn(),
   advance: vi.fn(),
 };
 vi.mock("@/context/AuthContext", () => ({
@@ -131,6 +132,23 @@ describe("AdminPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
     fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
     await waitFor(() => expect(actions.resolve).toHaveBeenCalledWith(9n, null));
+  });
+
+  it("returns an open offer to its maker after confirming", async () => {
+    render(<AdminPanel />);
+    const input = screen.getByLabelText("Number of the offer to return");
+    const button = () =>
+      screen.getByRole("button", {
+        name: "Return to maker",
+      }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "7a" } });
+    expect(button().disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "42" } });
+    fireEvent.click(button());
+    expect(actions.refund).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
+    await waitFor(() => expect(actions.refund).toHaveBeenCalledWith(42n));
   });
 
   it("shows the error of a failed admin call", async () => {
