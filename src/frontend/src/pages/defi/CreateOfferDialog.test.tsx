@@ -86,19 +86,20 @@ describe("CreateOfferDialog", () => {
     });
   });
 
-  it("has no expiry by default and sends zero seconds", async () => {
+  it("expires in 7 days by default and offers no option without expiry", async () => {
     create.mockResolvedValue({ ok: true, id: 3n });
     openSellGoldao();
     expect(
       screen
-        .getByRole("button", { name: "No expiry" })
+        .getByRole("button", { name: "7 days" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
+    expect(screen.queryByRole("button", { name: "No expiry" })).toBeNull();
     type(/You sell/, "100");
     type(/You ask/, "0.26");
     publish();
     await waitFor(() => expect(create).toHaveBeenCalled());
-    expect(create.mock.calls[0][0].expiresInSeconds).toBe(0n);
+    expect(create.mock.calls[0][0].expiresInSeconds).toBe(7n * 86_400n);
   });
 
   it("starts on Buy GOLDAO and switching sides clears the amounts", () => {
