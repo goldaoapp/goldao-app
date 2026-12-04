@@ -98,6 +98,8 @@ function Body({ view }: { view: AdminView__1 }) {
         </div>
       </div>
 
+      <ReturnOffer busy={busy} run={run} actions={actions} />
+
       <OfferGroup
         title="Needs review"
         empty="Nothing to review."
@@ -175,6 +177,68 @@ function Body({ view }: { view: AdminView__1 }) {
 }
 
 type Run = (job: () => Promise<unknown>, done: string) => Promise<void>;
+
+/** Returns an open offer to its maker. The desk always sends the escrow to the stored maker. */
+function ReturnOffer({
+  busy,
+  run,
+  actions,
+}: {
+  busy: boolean;
+  run: Run;
+  actions: ReturnType<typeof useAdminActions>;
+}) {
+  const [id, setId] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const valid = /^\d{1,12}$/.test(id);
+  return (
+    <div className={panel}>
+      <div className={panelHeader}>
+        <span className={cn(eyebrow, gold)}>Return an open offer</span>
+      </div>
+      <div className="flex flex-col gap-2 p-4 text-xs">
+        <p className={inkFaint}>
+          The escrow goes back to the maker of the offer, minus the ledger fee.
+          Only open offers can be returned.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            value={id}
+            onChange={(e) => setId(e.target.value.trim())}
+            placeholder="Offer number"
+            inputMode="numeric"
+            aria-label="Number of the offer to return"
+            className="h-8 w-40 font-mono text-xs"
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy || !valid}
+            onClick={() => setConfirming(true)}
+            data-ocid="defi.admin.refund"
+          >
+            Return to maker
+          </Button>
+        </div>
+      </div>
+      {confirming && (
+        <ConfirmDialog
+          title={`Return offer #${id}?`}
+          detail="The offer closes and its escrow goes back to the maker. This cannot be undone."
+          busy={busy}
+          onCancel={() => !busy && setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            void run(async () => {
+              await actions.refund(BigInt(id));
+              setId("");
+            }, "The offer was returned to its maker.");
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
 function OfferGroup({
   title,
