@@ -263,11 +263,31 @@ mixin (
         o.status := #Completed({ taker; askBlock; payoutBlock = block; at = now });
         dRecordTrade(o, askBlock, block, now);
         dLog(id, taker, "completed", "The taker received the funds.");
+        ignore await dSwapFee(o);
       };
       case (#refused(msg)) { dEvent(id, #warning, "payout_failed", msg) };
       case (#badFee) { dBadFee(id, "payout") };
       case (#tooOld) { dReview(o, #payout, ?taker, ?askBlock, stamp) };
       case (#noAnswer) {};
+    };
+  };
+
+  // Sends the swap fee left in the escrow of a completed trade to the treasury. It runs after the
+  // trade is complete and never changes the offer. The escrow holds only the swap fee at this point,
+  // so a repeated call can never send more than that.
+  func dSwapFee(o : Types.Offer) : async Bool {
+    if (Defi.swapFeeOf(o) == 0) return true;
+    let answer = dClassifyTransfer(await DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.swapFeeArgs(o, Defi.stampOf(Time.now()))));
+    switch (answer) {
+      case (#done(block)) {
+        dLog(o.id, Principal.fromText(Cfg.TREASURY), "swap_fee", "The swap fee was sent to the treasury in block " # block.toText() # ".");
+        true;
+      };
+      case (#badFee) { dBadFee(o.id, "swap fee"); false };
+      case (_) {
+        dEvent(o.id, #warning, "swap_fee_pending", "The swap fee is still in the escrow. An admin can send it to the treasury.");
+        false;
+      };
     };
   };
 
@@ -344,8 +364,9 @@ mixin (
     };
   };
 
-  public shared ({ caller }) func defiAcceptOffer(id : Nat, expectedSide : Types.Side, expectedSell : Nat, expectedAsk : Nat) : async Result.Result<Types.StatusView, Text> {
+  public shared ({ caller }) func defiAcceptOffer(id : Nat, expectedSide : Types.Side, expectedSell : Nat, expectedAsk : Nat, expectedFeeBps : Nat) : async Result.Result<Types.StatusView, Text> {
     if (caller.isAnonymous()) return #err("Sign in first.");
+    if (expectedFeeBps != Cfg.SWAP_FEE_BPS) return #err("The swap fee changed. Review the offer and try again.");
     switch (dClosedReason<system>()) { case (?r) return #err(r); case null {} };
     let o = switch (defiState.offers.get(id)) { case (?o) o; case null return #err("Offer not found.") };
     let now = Time.now();
@@ -457,6 +478,8 @@ mixin (
       ledgersChecked = defiState.ledgersChecked;
       productionCanister = Cfg.PRODUCTION_CANISTER;
       enforceCanister = Cfg.ENFORCE_CANISTER;
+      swapFeeBps = Cfg.SWAP_FEE_BPS;
+      treasury = Cfg.TREASURY;
     };
   };
 
@@ -549,6 +572,28 @@ mixin (
     dView(id);
   };
 
+  // Sends the swap fee of a completed trade to the treasury when it is still in the escrow. The
+  // destination is always the fixed treasury and the amount is at most the swap fee of the offer.
+  public shared ({ caller }) func defiAdminSendSwapFee(id : Nat) : async Result.Result<(), Text> {
+    if (not dIsAdmin(caller)) return #err("Not allowed.");
+    let o = switch (defiState.offers.get(id)) { case (?o) o; case null return #err("Offer not found.") };
+    switch (o.status) {
+      case (#Completed(_)) {};
+      case (_) return #err("Only a completed trade pays a swap fee.");
+    };
+    let c = Defi.swapFeeOf(o);
+    if (c == 0) return #err("This trade has no swap fee.");
+    if (not dTryLock(id)) return #err("This offer is busy. Try again.");
+    try {
+      let bal = switch (await DefiLedger.balanceOf(Defi.ledgerIdOf(Defi.sellAsset(o.side)), { owner = dMe<system>(); subaccount = ?Defi.escrowSub(id) })) {
+        case (?b) b;
+        case null return #err("The ledger did not answer.");
+      };
+      if (bal < c) return #err("The swap fee was already sent.");
+      if (await dSwapFee(o)) #ok else #err("The ledger did not send it. Try again.");
+    } finally { dUnlock(id) };
+  };
+
   // Settles an offer that needs review. Funds only go to the accounts already stored in the offer.
   // For the legs of the escrow, its balance decides: the full amount is still there when the leg
   // did not happen, and anything less means it did. Funds sent to the account by others cannot
@@ -600,6 +645,7 @@ mixin (
                       if (bal < o.sellAmount) {
                         o.status := #Completed({ taker = t; askBlock = ab; payoutBlock = 0; at = now });
                         dRecordTrade(o, ab, 0, now);
+                        ignore await dSwapFee(o);
                       } else {
                         o.status := #Paid({ taker = t; askBlock = ab; payoutStamp = Defi.stampOf(now) });
                         await dPayout(id);
