@@ -4,6 +4,7 @@ import Int "mo:core/Int";
 import Array "mo:core/Array";
 import VarArray "mo:core/VarArray";
 import Text "mo:core/Text";
+import Principal "mo:core/Principal";
 import Icrc "icrc";
 import Cfg "defi-config";
 import Types "../types/defi";
@@ -97,6 +98,11 @@ module {
     Text.encodeUtf8("d" # id.toText() # ":" # legCode(leg));
   };
 
+  // Memo of the swap fee sent to the treasury.
+  public func swapFeeMemo(id : Nat) : Blob {
+    Text.encodeUtf8("d" # id.toText() # ":f");
+  };
+
   // Validation of new offers
 
   public func termsError(side : Side, sellAmount : Nat, askAmount : Nat) : ?Text {
@@ -151,9 +157,22 @@ module {
 
   // Amounts
 
-  // What the destination receives from the escrow: the offer amount minus the fee, so the escrow
-  // account ends at exactly zero.
+  // Swap fee of a completed trade. Zero when it would not cover the ledger fee of sending it.
+  public func swapFeeOf(o : Offer) : Nat {
+    let fee = feeOf(sellAsset(o.side));
+    let c = o.sellAmount * Cfg.SWAP_FEE_BPS / 10_000;
+    if (c > fee) c else 0;
+  };
+
+  // What the taker receives from the escrow: the offer amount minus the ledger fee and the swap fee.
+  // What is left in the escrow is exactly the swap fee.
   public func payoutAmount(o : Offer) : Nat {
+    let cost = feeOf(sellAsset(o.side)) + swapFeeOf(o);
+    if (o.sellAmount > cost) o.sellAmount - cost else 0;
+  };
+
+  // What the maker gets back from the escrow: the offer amount minus the ledger fee. No swap fee.
+  public func refundAmount(o : Offer) : Nat {
     let fee = feeOf(sellAsset(o.side));
     if (o.sellAmount > fee) o.sellAmount - fee else 0;
   };
@@ -184,23 +203,31 @@ module {
     };
   };
 
-  func escrowTransfer(o : Offer, to : Principal, leg : Leg, stamp : Nat64) : Icrc.TransferArgs {
+  func escrowTransfer(o : Offer, to : Icrc.Account, amount : Nat, memo : Blob, stamp : Nat64) : Icrc.TransferArgs {
     {
       from_subaccount = ?escrowSub(o.id);
-      to = Icrc.account(to);
-      amount = payoutAmount(o);
+      to;
+      amount;
       fee = ?feeOf(sellAsset(o.side));
-      memo = ?memo(o.id, leg);
+      memo = ?memo;
       created_at_time = ?stamp;
     };
   };
 
   public func payoutArgs(o : Offer, taker : Principal, stamp : Nat64) : Icrc.TransferArgs {
-    escrowTransfer(o, taker, #payout, stamp);
+    escrowTransfer(o, Icrc.account(taker), payoutAmount(o), memo(o.id, #payout), stamp);
   };
 
   public func refundArgs(o : Offer, stamp : Nat64) : Icrc.TransferArgs {
-    escrowTransfer(o, o.maker, #refund, stamp);
+    escrowTransfer(o, Icrc.account(o.maker), refundAmount(o), memo(o.id, #refund), stamp);
+  };
+
+  // The swap fee goes to the fixed treasury account, minus the ledger fee of this transfer.
+  public func swapFeeArgs(o : Offer, stamp : Nat64) : Icrc.TransferArgs {
+    let c = swapFeeOf(o);
+    let fee = feeOf(sellAsset(o.side));
+    let amount = if (c > fee) c - fee else 0;
+    escrowTransfer(o, Icrc.account(Principal.fromText(Cfg.TREASURY)), amount, swapFeeMemo(o.id), stamp);
   };
 
   // Time
