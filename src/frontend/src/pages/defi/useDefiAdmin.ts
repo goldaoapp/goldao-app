@@ -33,6 +33,7 @@ export type AdminActions = {
   escrowBalance: (id: bigint) => Promise<bigint>;
   resolve: (id: bigint, askBlock: bigint | null) => Promise<void>;
   refund: (id: bigint) => Promise<void>;
+  sendSwapFee: (id: bigint) => Promise<void>;
   advance: (id: bigint) => Promise<void>;
 };
 
@@ -76,6 +77,10 @@ export function useAdminActions(): AdminActions {
       ),
     refund: (id) =>
       run(async (a) => unwrap(await a.defiAdminRefund(id))).then(
+        () => undefined,
+      ),
+    sendSwapFee: (id) =>
+      run(async (a) => unwrap(await a.defiAdminSendSwapFee(id))).then(
         () => undefined,
       ),
     advance: (id) =>
