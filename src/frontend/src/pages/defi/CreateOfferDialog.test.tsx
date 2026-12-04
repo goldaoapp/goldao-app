@@ -16,7 +16,7 @@ const config = {
   icpMin: 10_000_000n,
   icpMax: 10n * E8S,
   minExpiryNs: 3_600n * 1_000_000_000n,
-  maxExpiryNs: 90n * 86_400n * 1_000_000_000n,
+  maxExpiryNs: 365n * 86_400n * 1_000_000_000n,
 };
 let balances: Record<string, bigint> | undefined;
 vi.mock("./useDefiTrade", () => ({ useCreateOffer: () => create }));
@@ -86,12 +86,12 @@ describe("CreateOfferDialog", () => {
     });
   });
 
-  it("expires in 7 days by default and offers no option without expiry", async () => {
+  it("expires in 1 year by default and offers no option without expiry", async () => {
     create.mockResolvedValue({ ok: true, id: 3n });
     openSellGoldao();
     expect(
       screen
-        .getByRole("button", { name: "7 days" })
+        .getByRole("button", { name: "1 year" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
     expect(screen.queryByRole("button", { name: "No expiry" })).toBeNull();
@@ -99,7 +99,7 @@ describe("CreateOfferDialog", () => {
     type(/You ask/, "0.26");
     publish();
     await waitFor(() => expect(create).toHaveBeenCalled());
-    expect(create.mock.calls[0][0].expiresInSeconds).toBe(7n * 86_400n);
+    expect(create.mock.calls[0][0].expiresInSeconds).toBe(365n * 86_400n);
   });
 
   it("starts on Buy GOLDAO and switching sides clears the amounts", () => {
