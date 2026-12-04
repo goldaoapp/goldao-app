@@ -1,7 +1,6 @@
 import {
   type Asset,
   BOOK_PACK,
-  afterReleaseFee,
   afterTakerFees,
   cooldownMinutes,
   deltaVsSwap,
@@ -13,6 +12,7 @@ import {
   rateOf,
   spreadPercent,
   takerLegs,
+  takerReceives,
   timeLeft,
 } from "@/lib/defi-format";
 import { SEND_FEE } from "@/lib/defi-wallet";
@@ -33,6 +33,8 @@ type Props = {
   bidQuotes: Array<bigint | null>;
   nowMs: number;
   me: string | null;
+  /** Swap fee of the desk in basis points; it is taken off what the taker receives. */
+  swapFeeBps?: bigint;
   /** Button of the row. Added by the page, so this file does not depend on the dialogs. */
   action?: (offer: OfferView) => ReactNode;
   /** Set when there are more offers on that side than the ones shown. */
@@ -73,6 +75,7 @@ export default function OfferList({
   bidQuotes,
   nowMs,
   me,
+  swapFeeBps = 0n,
   action,
   onMoreAsks,
   onMoreBids,
@@ -103,7 +106,7 @@ export default function OfferList({
         icp,
         delta: deltaVsSwap(
           afterTakerFees(
-            afterReleaseFee(get.amount, SEND_FEE[get.asset]),
+            takerReceives(get.amount, SEND_FEE[get.asset], swapFeeBps),
             pay.amount,
             SEND_FEE[pay.asset],
           ),
