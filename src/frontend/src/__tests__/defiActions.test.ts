@@ -652,13 +652,15 @@ describe("side, limits and expiry", () => {
     expect(got).toEqual([7n, "sellGoldao", seen.sellAmount, seen.askAmount]);
   });
 
-  it("accepts an offer without expiry and shows only the minimum when there is no maximum", () => {
+  it("refuses an offer without expiry and shows only the minimum when there is no maximum", () => {
     const open = config({
       goldaoMax: 10n ** 20n,
       icpMax: 10n ** 20n,
       goldaoMin: 100n * E8S,
     });
-    expect(termsProblem(open, { ...terms, expiresInSeconds: 0n })).toBeNull();
+    expect(termsProblem(open, { ...terms, expiresInSeconds: 0n })).toBe(
+      "Choose another expiry time.",
+    );
     expect(termsProblem(open, { ...terms, sellAmount: 99n * E8S })).toBe(
       "You can offer at least 100 GOLDAO.",
     );
@@ -667,13 +669,13 @@ describe("side, limits and expiry", () => {
     ).toBeNull();
   });
 
-  it("creates an offer without expiry", async () => {
+  it("does not create an offer without expiry", async () => {
     const { d, calls } = createDeps();
     expect(
       await runCreate(d, { ...terms, expiresInSeconds: 0n }),
     ).toMatchObject({
-      ok: true,
+      ok: false,
     });
-    expect(calls).toContain("create");
+    expect(calls).not.toContain("create");
   });
 });
