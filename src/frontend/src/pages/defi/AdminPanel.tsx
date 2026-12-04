@@ -99,6 +99,7 @@ function Body({ view }: { view: AdminView__1 }) {
       </div>
 
       <ReturnOffer busy={busy} run={run} actions={actions} />
+      <SendSwapFee busy={busy} run={run} actions={actions} />
 
       <OfferGroup
         title="Needs review"
@@ -177,6 +178,57 @@ function Body({ view }: { view: AdminView__1 }) {
 }
 
 type Run = (job: () => Promise<unknown>, done: string) => Promise<void>;
+
+/** Sends a swap fee still held in the escrow of a completed trade to the fixed treasury. */
+function SendSwapFee({
+  busy,
+  run,
+  actions,
+}: {
+  busy: boolean;
+  run: Run;
+  actions: ReturnType<typeof useAdminActions>;
+}) {
+  const [id, setId] = useState("");
+  const valid = /^\d{1,12}$/.test(id);
+  return (
+    <div className={panel}>
+      <div className={panelHeader}>
+        <span className={cn(eyebrow, gold)}>Send a pending swap fee</span>
+      </div>
+      <div className="flex flex-col gap-2 p-4 text-xs">
+        <p className={inkFaint}>
+          For a completed trade whose swap fee is still in the escrow (event
+          swap_fee_pending). It can only go to the treasury.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            value={id}
+            onChange={(e) => setId(e.target.value.trim())}
+            placeholder="Offer number"
+            inputMode="numeric"
+            aria-label="Number of the trade with a pending swap fee"
+            className="h-8 w-40 font-mono text-xs"
+          />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy || !valid}
+            onClick={() =>
+              void run(async () => {
+                await actions.sendSwapFee(BigInt(id));
+                setId("");
+              }, "The swap fee was sent to the treasury.")
+            }
+            data-ocid="defi.admin.swapfee"
+          >
+            Send to treasury
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /** Returns an open offer to its maker. The desk always sends the escrow to the stored maker. */
 function ReturnOffer({
