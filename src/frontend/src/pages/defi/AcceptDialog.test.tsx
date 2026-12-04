@@ -12,8 +12,14 @@ import AcceptDialog from "./AcceptDialog";
 
 const accept = vi.fn();
 let balances: Record<string, bigint> | undefined;
+let feeBps: bigint | undefined;
 vi.mock("./useDefiTrade", () => ({ useAcceptOffer: () => accept }));
-vi.mock("./useDefi", () => ({ useSwapQuotes: () => [93_500n * 100_000_000n] }));
+vi.mock("./useDefi", () => ({
+  useSwapQuotes: () => [93_500n * 100_000_000n],
+  useDefiConfig: () => ({
+    data: feeBps === undefined ? undefined : { swapFeeBps: feeBps },
+  }),
+}));
 vi.mock("./useDefiWallet", () => ({
   useWalletBalances: () => ({ data: balances }),
 }));
@@ -34,26 +40,57 @@ const offer: OfferView = {
 beforeEach(() => {
   accept.mockReset();
   balances = { GOLDAO: 0n, ICP: 500n * E8S };
+  feeBps = 30n;
 });
 afterEach(cleanup);
 
 const open = () => render(<AcceptDialog offer={offer} onClose={() => {}} />);
 
 describe("AcceptDialog", () => {
-  it("shows the payment, the fees and what arrives after the release fee", () => {
+  it("shows the payment, the fees and what arrives after the release fee and swap fee", () => {
     open();
     expect(screen.getByText("You pay")).toBeTruthy();
     expect(screen.getByText("260")).toBeTruthy();
-    // 100,000 GOLDAO offered, the 10 GOLDAO release fee is already taken off.
-    expect(screen.getByText("99,990")).toBeTruthy();
+    // 100,000 GOLDAO offered: 10 GOLDAO release fee and 300 GOLDAO swap fee (0.3%) taken off.
+    expect(screen.getByText("99,690")).toBeTruthy();
     expect(screen.getByText("Network fees, at most")).toBeTruthy();
     expect(screen.getByText("260.0002 ICP")).toBeTruthy();
   });
 
-  it("shows the swap fee as waived", () => {
+  it("shows the swap fee with its amount", () => {
     open();
     expect(screen.getByText("Swap fee")).toBeTruthy();
+    expect(screen.getByText("0.3% · 300 GOLDAO")).toBeTruthy();
+  });
+
+  it("shows the swap fee as waived when it is zero", () => {
+    feeBps = 0n;
+    open();
     expect(screen.getByText("Waived")).toBeTruthy();
+    expect(screen.getByText("99,990")).toBeTruthy();
+  });
+
+  it("waives the swap fee when it would not cover the ledger fee", () => {
+    render(
+      <AcceptDialog
+        offer={{ ...offer, sellAmount: 1000n * E8S, askAmount: 3n * E8S }}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("0.3% · waived on this trade")).toBeTruthy();
+    expect(screen.getByText("990")).toBeTruthy();
+  });
+
+  it("keeps the button disabled until the swap fee is known", () => {
+    feeBps = undefined;
+    open();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Confirm and pay",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 
   it("blocks the button when the wallet cannot cover the payment and a fee", () => {
@@ -85,6 +122,7 @@ describe("AcceptDialog", () => {
       side: "sellGoldao",
       sellAmount: 100_000n * E8S,
       askAmount: 260n * E8S,
+      feeBps: 30n,
     });
   });
 
