@@ -8,13 +8,15 @@ import {
 } from "@/components/ui/dialog";
 import type { AcceptStep } from "@/lib/defi-actions";
 import {
-  afterReleaseFee,
   afterTakerFees,
   deltaVsSwap,
   fmtAmount,
+  fmtBps,
   fmtRate,
   rateOf,
+  swapFeeOf,
   takerLegs,
+  takerReceives,
 } from "@/lib/defi-format";
 import { SEND_FEE } from "@/lib/defi-wallet";
 import { inkFaint, inkMid } from "@/lib/term-ui";
@@ -24,7 +26,7 @@ import { useState } from "react";
 import type { OfferView, StatusView } from "../../backend";
 import { Chip, DeltaChip, TokenAmount } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
-import { useSwapQuotes } from "./useDefi";
+import { useDefiConfig, useSwapQuotes } from "./useDefi";
 import { useAcceptOffer } from "./useDefiTrade";
 import { useWalletBalances } from "./useDefiWallet";
 
@@ -79,16 +81,21 @@ function Body({
   const accept = useAcceptOffer();
   const { data: balances } = useWalletBalances();
   const [swapOut] = useSwapQuotes([seen]);
+  const { data: config } = useDefiConfig();
+  const feeBps = config?.swapFeeBps;
 
   const { get, pay } = takerLegs(seen);
   const payFee = SEND_FEE[pay.asset];
-  const net = afterReleaseFee(get.amount, SEND_FEE[get.asset]);
+  const getFee = SEND_FEE[get.asset];
+  const swapFee = swapFeeOf(get.amount, getFee, feeBps ?? 0n);
+  const net = takerReceives(get.amount, getFee, feeBps ?? 0n);
   const delta = deltaVsSwap(afterTakerFees(net, pay.amount, payFee), swapOut);
   const have = balances?.[pay.asset];
   const short = have !== undefined && have < pay.amount + payFee;
   const busy = stage.kind === "working";
 
   const confirm = async () => {
+    if (feeBps === undefined) return;
     setStage({ kind: "working", step: 0 });
     const result = await accept(
       {
@@ -96,6 +103,7 @@ function Body({
         side: seen.side,
         sellAmount: seen.sellAmount,
         askAmount: seen.askAmount,
+        feeBps,
       },
       (s) => setStage({ kind: "working", step: STEPS[s] }),
     );
@@ -143,7 +151,15 @@ function Body({
               </span>
             </Row>
             <Row label="Swap fee">
-              <span className="font-mono text-xs">Waived</span>
+              <span className="font-mono text-xs">
+                {feeBps === undefined
+                  ? "Loading"
+                  : feeBps === 0n
+                    ? "Waived"
+                    : swapFee === 0n
+                      ? `${fmtBps(feeBps)} · waived on this trade`
+                      : `${fmtBps(feeBps)} · ${fmtAmount(swapFee, get.asset)} ${get.asset}`}
+              </span>
             </Row>
             <Row label="vs ICPSwap">
               <DeltaChip delta={delta} swapOut={swapOut} asset={get.asset} />
@@ -157,8 +173,9 @@ function Body({
               <p className={cn("text-[11px] leading-snug", inkFaint)}>
                 One fee for the payment and one to authorize it, which is
                 skipped if you already have an authorization. The fee of{" "}
-                {get.asset} for releasing the escrow is already taken off what
-                you receive.
+                {get.asset} for releasing the escrow and the swap fee are
+                already taken off what you receive. The swap fee is only charged
+                when the trade completes.
               </p>
               <Row label="Taken from your wallet, at most">
                 <span className="font-mono text-xs">
@@ -197,7 +214,7 @@ function Body({
                   Cancel
                 </Button>
                 <Button
-                  disabled={busy || short}
+                  disabled={busy || short || feeBps === undefined}
                   onClick={() => void confirm()}
                   data-ocid="defi.accept.confirm"
                 >
