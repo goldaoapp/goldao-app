@@ -48,6 +48,8 @@ const config = (over: Partial<DefiConfig> = {}): DefiConfig =>
     icpLedger: ICP_LEDGER,
     pause: "none",
     productionCanister: DEFI_CANISTER,
+    swapFeeBps: 30n,
+    treasury: "mkbc4-kaq3u-voc2z-j7yut-xgc3h-2gcgd-hfuzl-ss6uo-4q5q7-egfp4-qqe",
     ...over,
   }) as unknown as DefiConfig;
 
@@ -92,6 +94,7 @@ const seen = {
   side: "sellGoldao" as Side,
   sellAmount: 1000n * E8S,
   askAmount: 3n * E8S,
+  feeBps: 30n,
 };
 
 describe("runAccept", () => {
@@ -649,7 +652,22 @@ describe("side, limits and expiry", () => {
       },
     });
     await runAccept(d, seen);
-    expect(got).toEqual([7n, "sellGoldao", seen.sellAmount, seen.askAmount]);
+    expect(got).toEqual([
+      7n,
+      "sellGoldao",
+      seen.sellAmount,
+      seen.askAmount,
+      30n,
+    ]);
+  });
+
+  it("refuses before paying when the swap fee changed since the offer was shown", async () => {
+    const { d, calls } = deps({
+      readConfig: async () => config({ swapFeeBps: 50n }),
+    });
+    expect(await runAccept(d, seen)).toMatchObject({ ok: false, code: "fee" });
+    expect(calls).not.toContain("accept");
+    expect(calls).not.toContain("approve");
   });
 
   it("refuses an offer without expiry and shows only the minimum when there is no maximum", () => {
