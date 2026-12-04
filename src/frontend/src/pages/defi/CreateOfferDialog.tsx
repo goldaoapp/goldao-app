@@ -49,7 +49,7 @@ const EXPIRIES = [
   { label: "90 days", seconds: 90 * DAY },
   { label: "1 year", seconds: 365 * DAY },
 ] as const;
-const DEFAULT_EXPIRY = 7 * DAY;
+const DEFAULT_EXPIRY = 365 * DAY;
 
 /** The limits of one asset as text. Without a maximum only the minimum is shown. */
 function rangeText(config: DefiConfig, asset: Asset): string {
