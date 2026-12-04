@@ -218,17 +218,24 @@ export function useCancelOffer() {
  * twice. One offer at a time, and the same offer at most once a minute.
  */
 export function useAutoAdvance(offers: OfferView[] | undefined) {
-  const { actor, isAuthenticated } = useAuth();
+  const { actor, isAuthenticated, principalId } = useAuth();
   const refresh = useRefresh();
   const lastTry = useRef(new Map<string, number>());
   const running = useRef(false);
 
   useEffect(() => {
-    if (!actor || !isAuthenticated || !offers || running.current) return;
+    if (
+      !actor ||
+      !isAuthenticated ||
+      !principalId ||
+      !offers ||
+      running.current
+    )
+      return;
     const now = Date.now();
     const due = offers
       .filter((o) => {
-        if (!needsAdvance(o, now)) return false;
+        if (!needsAdvance(o, now, principalId ?? undefined)) return false;
         const last = lastTry.current.get(o.id.toString()) ?? 0;
         return now - last >= ADVANCE_GAP_MS;
       })
@@ -250,5 +257,5 @@ export function useAutoAdvance(offers: OfferView[] | undefined) {
         running.current = false;
       }
     })();
-  }, [actor, isAuthenticated, offers, refresh]);
+  }, [actor, isAuthenticated, principalId, offers, refresh]);
 }
