@@ -17,9 +17,10 @@ module {
   // Amount limits of one offer, per asset, in e8s. Both limits apply to the same offer. There is no
   // practical maximum: a maker can only offer what the wallet holds.
   public let NO_LIMIT : Nat = 100_000_000_000_000_000_000;
-  public let GOLDAO_MIN : Nat = 50_000_000_000;
+  // The minimum is 100 times the ledger fee, so fees stay a small part of an offer.
+  public let GOLDAO_MIN : Nat = 100_000_000_000;
   public let GOLDAO_MAX : Nat = NO_LIMIT;
-  public let ICP_MIN : Nat = 10_000_000;
+  public let ICP_MIN : Nat = 100_000_000;
   public let ICP_MAX : Nat = NO_LIMIT;
 
   public let MAX_ACTIVE_OFFERS : Nat = 500;
@@ -34,16 +35,15 @@ module {
   // means no waiting. The mechanism stays in place so a penalty can be added later.
   public let ACCEPT_COOLDOWN_NS : Int = 0;
 
-  // Offer lifetime. A lifetime of zero seconds means the offer never expires on its own, which is
-  // stored as this many nanoseconds.
+  // Offer lifetime: from one hour to one year. Every offer expires.
   public let MIN_EXPIRY_NS : Int = 3_600_000_000_000;
-  public let MAX_EXPIRY_NS : Int = 7_776_000_000_000_000;
-  public let NO_EXPIRY_NS : Int = 3_153_600_000_000_000_000;
+  public let MAX_EXPIRY_NS : Int = 31_536_000_000_000_000;
 
   // A retry with the same timestamp is safe for a little less than the ledger window of 24 hours.
   public let RETRY_WINDOW_NS : Nat64 = 72_000_000_000_000;
-  // An in-memory lock is ignored after this time.
-  public let LOCK_STALE_NS : Int = 600_000_000_000;
+  // An in-memory lock is ignored after this time. It matches the retry window, so a first attempt
+  // still waiting for its answer can never run next to a retry of the same leg.
+  public let LOCK_STALE_NS : Int = 72_000_000_000_000;
   // An unanswered payment can be reopened by the admin only after this long, when no old call can
   // still reach the ledger.
   public let REOPEN_AFTER_NS : Nat64 = 90_000_000_000_000;
