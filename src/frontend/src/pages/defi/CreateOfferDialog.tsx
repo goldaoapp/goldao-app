@@ -42,12 +42,14 @@ const SELL_GOLDAO = "sellGoldao" as Side;
 const SELL_ICP = "sellIcp" as Side;
 
 const DAY = 86_400;
-// Zero seconds means the offer does not expire. It stays open until it sells or is cancelled.
+// Every offer expires. If it does not sell, the escrow goes back to the maker at expiry.
 const EXPIRIES = [
-  { label: "No expiry", seconds: 0 },
   { label: "7 days", seconds: 7 * DAY },
   { label: "30 days", seconds: 30 * DAY },
+  { label: "90 days", seconds: 90 * DAY },
+  { label: "1 year", seconds: 365 * DAY },
 ] as const;
+const DEFAULT_EXPIRY = 7 * DAY;
 
 /** The limits of one asset as text. Without a maximum only the minimum is shown. */
 function rangeText(config: DefiConfig, asset: Asset): string {
@@ -96,7 +98,7 @@ function Body({ onClose }: { onClose: () => void }) {
   const [side, setSide] = useState<Side>(SELL_ICP);
   const [sellText, setSellText] = useState("");
   const [askText, setAskText] = useState("");
-  const [seconds, setSeconds] = useState<number>(0);
+  const [seconds, setSeconds] = useState<number>(DEFAULT_EXPIRY);
   const [error, setError] = useState("");
   const [stage, setStage] = useState<Stage>({ kind: "form" });
   const create = useCreateOffer();
@@ -169,7 +171,6 @@ function Body({ onClose }: { onClose: () => void }) {
   const expiries = EXPIRIES.filter(
     (e) =>
       !config ||
-      e.seconds === 0 ||
       (BigInt(e.seconds) * 1_000_000_000n >= config.minExpiryNs &&
         BigInt(e.seconds) * 1_000_000_000n <= config.maxExpiryNs),
   );
