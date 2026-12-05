@@ -160,7 +160,8 @@ export default function DefiPage() {
             className="shrink-0"
             data-ocid="defi.create.open"
           >
-            <Plus className="size-4 sm:mr-1.5" aria-hidden="true" />
+            <Plus className="size-4 min-[420px]:mr-1.5" aria-hidden="true" />
+            <span className="hidden min-[420px]:inline sm:hidden">Offer</span>
             <span className="hidden sm:inline">Create offer</span>
           </Button>
         </div>
