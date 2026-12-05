@@ -158,7 +158,7 @@ export type AcceptDeps = {
   onStep?: (step: AcceptStep) => void;
 };
 
-export type AcceptStep = "check" | "approve" | "recheck" | "accept";
+export type AcceptStep = "check" | "approve" | "accept";
 
 /** Wallets with a transfer whose result is not known. They cannot send again until the page is reloaded. */
 const unsure = new Set<string>();
@@ -208,8 +208,8 @@ async function gate(
 
 /**
  * Accepts an offer. Before anything is authorized the offer, the desk settings, the balance and
- * the authorization are read. Right before the desk is asked to take the payment, the balance and
- * the authorization are read again from the ledger. Nothing is sent when any of them does not hold.
+ * the authorization are read, so no authorization fee is spent on an offer that cannot be taken.
+ * The desk checks the balance and the authorization again on the ledger before it moves anything.
  */
 export async function runAccept(
   deps: AcceptDeps,
@@ -250,22 +250,6 @@ export async function runAccept(
     if (allowance !== need) {
       deps.onStep?.("approve");
       await deps.approve(pay.asset, need, approveExpiry(first.config));
-    }
-
-    // Only the ledger is read again: its answers are verified. The desk repeats its own checks.
-    deps.onStep?.("recheck");
-    const [balance2, allowance2] = await Promise.all([
-      deps.readBalance(pay.asset),
-      deps.readAllowance(pay.asset, nowMs),
-    ]);
-    if (allowance2 < need) {
-      return fail(
-        "allowance",
-        "The authorization is missing. Nothing was paid.",
-      );
-    }
-    if (balance2 < need) {
-      return fail("funds", `Not enough ${pay.asset} to complete the payment.`);
     }
 
     deps.onStep?.("accept");
@@ -336,7 +320,7 @@ export async function runSend(
   }
 }
 
-export type CreateStep = "check" | "approve" | "recheck" | "create";
+export type CreateStep = "check" | "approve" | "create";
 
 export type CreateInput = Pick<
   OfferView,
@@ -389,8 +373,7 @@ export function termsProblem(
 
 /**
  * Publishes an offer. The tokens to sell are authorized for exactly the amount plus the fee, then
- * the desk moves them into escrow. Balance and authorization are read again from the ledger between
- * the two steps.
+ * the desk moves them into escrow. The ledger refuses the deposit when either is missing.
  */
 export async function runCreate(
   deps: CreateDeps,
@@ -430,21 +413,6 @@ export async function runCreate(
     if (allowance !== need) {
       deps.onStep?.("approve");
       await deps.approve(sell.asset, need, approveExpiry(first.config));
-    }
-
-    deps.onStep?.("recheck");
-    const [balance2, allowance2] = await Promise.all([
-      deps.readBalance(sell.asset),
-      deps.readAllowance(sell.asset, nowMs),
-    ]);
-    if (allowance2 < need) {
-      return fail(
-        "allowance",
-        "The authorization is missing. Nothing was locked.",
-      );
-    }
-    if (balance2 < need) {
-      return fail("funds", `Not enough ${sell.asset} to lock the offer.`);
     }
 
     deps.onStep?.("create");
