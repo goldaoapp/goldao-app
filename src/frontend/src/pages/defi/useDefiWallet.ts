@@ -79,7 +79,6 @@ export function useSendTokens() {
         {
           me: principalId,
           blocked: BLOCKED_RECIPIENTS,
-          readBalance: (a) => fetchWalletBalance(principalId, LEDGER_OF[a]),
           transfer: (a, to, amount) =>
             transferTokens(identity, LEDGER_OF[a], to, amount),
         },
