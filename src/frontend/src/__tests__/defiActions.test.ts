@@ -43,7 +43,7 @@ const config = (over: Partial<DefiConfig> = {}): DefiConfig =>
     goldaoMax: 5000n * E8S,
     goldaoMin: 50n * E8S,
     goldaoLedger: GOLDAO_LEDGER,
-    acceptCooldownNs: 0n,
+    now: BigInt(NOW) * NS,
     ledgersChecked: true,
     icpLedger: ICP_LEDGER,
     pause: "none",
@@ -62,7 +62,6 @@ const offer = (over: Partial<OfferView> = {}): OfferView => ({
   createdAt: BigInt(NOW) * NS,
   side: "sellGoldao" as Side,
   sellAmount: 1000n * E8S,
-  acceptAfter: 0n,
   ...over,
 });
 
@@ -84,7 +83,6 @@ function deps(over: Partial<AcceptDeps> = {}) {
       calls.push("accept");
       return { ok: true, status: { __kind__: "Locked", Locked: null } };
     },
-    now: () => NOW,
     ...over,
   };
   return { d, calls };
@@ -178,13 +176,6 @@ describe("runAccept", () => {
             offer({ expiresAt: BigInt(NOW + 30_000) * NS }),
         },
         "expiring",
-      ],
-      [
-        {
-          readOffer: async () =>
-            offer({ acceptAfter: BigInt(NOW + 60_000) * NS }),
-        },
-        "cooldown",
       ],
       [
         { readConfig: async () => config({ pause: "admin" as never }) },
@@ -366,19 +357,52 @@ describe("runSend", () => {
   });
 });
 
-describe("guards across operations", () => {
-  it("authorizes for five minutes only", async () => {
-    let ttl = 0;
+describe("time of the canister", () => {
+  it("judges expiry and authorizations by the time of the canister, not of the device", async () => {
+    // The device clock is a day behind; the canister says the offer ends in 30 seconds.
+    const spy = vi.spyOn(Date, "now").mockReturnValue(NOW - 86_400_000);
+    try {
+      const { d, calls } = deps({
+        readConfig: async () =>
+          config({ now: BigInt(NOW + 3_600_000 - 30_000) * NS }),
+      });
+      expect(await runAccept(d, seen)).toMatchObject({ code: "expiring" });
+      expect(calls).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("passes the time of the canister to the allowance check", async () => {
+    const seenNow: number[] = [];
     let allowance = 0n;
     const { d } = deps({
-      approve: async (_a, n, t) => {
-        ttl = t;
+      readAllowance: async (_a, nowMs) => {
+        seenNow.push(nowMs);
+        return allowance;
+      },
+      approve: async (_a, n) => {
+        allowance = n;
+      },
+    });
+    await runAccept(d, seen);
+    expect(seenNow).toEqual([NOW, NOW]);
+  });
+});
+
+describe("guards across operations", () => {
+  it("authorizes for ten minutes counted from the time of the canister", async () => {
+    let expiresAt = 0n;
+    let allowance = 0n;
+    const { d } = deps({
+      approve: async (_a, n, at) => {
+        expiresAt = at;
         allowance = n;
       },
       readAllowance: async () => allowance,
     });
     await runAccept(d, seen);
-    expect(ttl).toBe(APPROVE_TTL_MS);
+    expect(expiresAt).toBe(BigInt(NOW) * NS + BigInt(APPROVE_TTL_MS) * NS);
     expect(APPROVE_TTL_MS).toBe(600_000);
     expect(ALLOWANCE_MIN_LIFE_MS).toBeGreaterThan(300_000);
   });
@@ -471,7 +495,7 @@ describe("runCreate", () => {
   });
 
   it("authorizes the amount offered plus the fee, in the asset sold", async () => {
-    let given: [string, bigint, number] | null = null;
+    let given: [string, bigint, bigint] | null = null;
     let allowance = 0n;
     const { d } = createDeps({
       approve: async (a, n, ttl) => {
@@ -484,7 +508,7 @@ describe("runCreate", () => {
     expect(given).toEqual([
       "GOLDAO",
       1000n * E8S + 1_000_000_000n,
-      APPROVE_TTL_MS,
+      BigInt(NOW) * NS + BigInt(APPROVE_TTL_MS) * NS,
     ]);
   });
 
