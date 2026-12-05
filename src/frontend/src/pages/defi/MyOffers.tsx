@@ -18,7 +18,7 @@ import {
   panelHeader,
 } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
-import { Info, LogIn, UserRound } from "lucide-react";
+import { LogIn, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { type OfferView, Side } from "../../backend";
 import { StatusChip, TokenAmount } from "./DefiBits";
@@ -53,7 +53,6 @@ export default function MyOffers({
   }
 
   const offers = data ?? [];
-  const pending = offers.filter((o) => isPending(o.status));
 
   return (
     <div className="flex flex-col gap-4">
@@ -143,20 +142,6 @@ export default function MyOffers({
           </ul>
         )}
       </div>
-
-      {pending.length > 0 && (
-        <div className="flex gap-2.5 rounded-lg border border-[color:var(--term-green-border)] bg-[var(--term-green-bg)] p-3 text-[13px] text-[color:var(--term-ink-mid)]">
-          <Info
-            className="mt-0.5 size-4 shrink-0 text-[color:var(--term-green)]"
-            aria-hidden="true"
-          />
-          <span>
-            Some offers are finishing a transfer. A transfer that does not get a
-            clear answer from the ledger is retried with the same data, so it
-            can never be paid twice. Nothing needs to be done on your side.
-          </span>
-        </div>
-      )}
     </div>
   );
 }
