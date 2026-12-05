@@ -61,7 +61,7 @@ export default function TradeHistory() {
 function Trades() {
   const { data, isLoading, isError } = useRecentTrades(true);
   if (isLoading) return <Note>Loading trades…</Note>;
-  if (isError)
+  if (isError && !data)
     return (
       <Note warn>Could not load the trades. They refresh automatically.</Note>
     );
@@ -165,7 +165,7 @@ function Activity() {
   const { principalId } = useAuth();
   const { data, isLoading, isError } = useActivity(true);
   if (isLoading) return <Note>Loading activity…</Note>;
-  if (isError)
+  if (isError && !data)
     return (
       <Note warn>Could not load the activity. It refreshes automatically.</Note>
     );
