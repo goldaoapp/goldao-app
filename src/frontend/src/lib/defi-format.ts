@@ -27,12 +27,41 @@ export function fmtAmount(e8s: bigint, asset: Asset): string {
   return trimmed ? `${whole}.${trimmed}` : whole;
 }
 
+/**
+ * The exact amount, all 8 decimals kept (trailing zeros dropped), with a thousands separator.
+ * Used for what a person pays or sends, so the screen never shows less than what leaves the wallet.
+ */
+export function fmtAmountExact(e8s: bigint): string {
+  const whole = (e8s / E8S).toLocaleString("en-US");
+  const frac = (e8s % E8S).toString().padStart(8, "0").replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
 /** GOLDAO per 1 ICP of an offer. Display only. */
 export function rateOf(
   o: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
 ) {
   const { goldao, icp } = goldaoIcp(o);
   return icp === 0n ? 0 : Number(goldao) / Number(icp);
+}
+
+/**
+ * GOLDAO per 1 ICP as the taker really lives it: for an offer that sells GOLDAO, the GOLDAO received
+ * per ICP spent; for an offer that sells ICP, the GOLDAO spent per ICP received. It counts the two
+ * fees of the payment, the release fee of the escrow and the swap fee. Display and ordering only.
+ */
+export function netRateOf(
+  o: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
+  fees: Record<Asset, bigint>,
+  swapFeeBps: bigint,
+): number {
+  const { get, pay } = takerLegs(o);
+  const got = takerReceives(get.amount, fees[get.asset], swapFeeBps);
+  const spent = pay.amount + 2n * fees[pay.asset];
+  if (got === 0n || spent === 0n) return 0;
+  return get.asset === "GOLDAO"
+    ? Number(got) / Number(spent)
+    : Number(spent) / Number(got);
 }
 
 /** A rate in GOLDAO per ICP, with a thousands separator and one decimal below 1,000. */
