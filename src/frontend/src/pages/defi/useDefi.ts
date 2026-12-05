@@ -175,6 +175,22 @@ export function useSwapQuoteState(o: OfferView): {
   return { quote: r.data ?? null, loading: r.isLoading };
 }
 
+/** What ICPSwap gives for selling `amount` of `asset`, and whether it is still being fetched. */
+export function useSwapQuoteFor(
+  asset: Asset,
+  amount: bigint | null,
+): { quote: bigint | null; loading: boolean } {
+  const r = useQuery({
+    queryKey: [KEY, "quote", asset, (amount ?? 0n).toString()],
+    queryFn: () => quote(asset, amount ?? 0n),
+    enabled: amount !== null && amount > 0n,
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  return { quote: r.data ?? null, loading: r.isLoading };
+}
+
 async function quote(payAsset: Asset, amount: bigint): Promise<bigint | null> {
   return getPoolQuote(
     POOLS.GOLDAO_ICP.id,
