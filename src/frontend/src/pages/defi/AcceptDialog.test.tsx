@@ -42,7 +42,6 @@ const offer: OfferView = {
   createdAt: 0n,
   side: "sellGoldao" as Side,
   sellAmount: 100_000n * E8S,
-  acceptAfter: 0n,
 };
 
 beforeEach(() => {
