@@ -28,12 +28,12 @@ import {
 } from "@/lib/defi-wallet";
 import { inkFaint, inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
-import { Check } from "lucide-react";
-import { useState } from "react";
+import { Check, LoaderCircle } from "lucide-react";
+import { useEffect, useState } from "react";
 import type { DefiConfig, Side } from "../../backend";
 import { Chip, TokenAmount } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
-import { useDefiConfig, useSwapPrice } from "./useDefi";
+import { useDefiConfig, useSwapPrice, useWatchedOffer } from "./useDefi";
 import { useCreateOffer } from "./useDefiTrade";
 import { useWalletBalances } from "./useDefiWallet";
 
@@ -60,18 +60,21 @@ function rangeText(config: DefiConfig, asset: Asset): string {
     : `${fmtAmount(min, asset)} - ${fmtAmount(max, asset)} ${asset}`;
 }
 
+// The second check is shown as part of the authorization: to the person it is one step.
 const STEPS: Record<CreateStep, number> = {
   check: 0,
   approve: 1,
-  recheck: 2,
-  create: 3,
+  recheck: 1,
+  create: 2,
 };
 const STEP_LABELS = [
   "Checking the desk",
   "Authorizing the deposit",
-  "Checking again",
   "Publishing the offer",
 ] as const;
+
+/** How long the result panel follows a pending offer before pointing to My offers. */
+const WATCH_MS = 60_000;
 
 type Stage =
   | { kind: "form" }
@@ -118,7 +121,11 @@ function Body({ onClose }: { onClose: () => void }) {
       : maxSendable(maxSendable(have, sellAsset), sellAsset);
   const busy = stage.kind === "working";
   const lock = sell === null ? 0n : sell + fee;
-  const short = have !== undefined && sell !== null && have < lock + fee;
+  // Only while the person fills the form: during and after the deposit the balance already moved.
+  const editing =
+    stage.kind === "form" || (stage.kind === "failed" && !stage.unknown);
+  const short =
+    editing && have !== undefined && sell !== null && have < lock + fee;
   const rate =
     sell !== null && ask !== null
       ? rateOf({ side, sellAmount: sell, askAmount: ask })
@@ -192,27 +199,7 @@ function Body({ onClose }: { onClose: () => void }) {
       </DialogHeader>
 
       {stage.kind === "done" ? (
-        <div className="flex flex-col gap-4">
-          <p className="flex items-center gap-2 text-sm">
-            {stage.open ? (
-              <Chip tone="good">
-                <Check className="size-3" aria-hidden="true" /> Open
-              </Chip>
-            ) : (
-              <Chip tone="warn">Pending</Chip>
-            )}
-            <span>
-              {stage.open
-                ? `Offer #${stage.id.toString()} is live.`
-                : `Offer #${stage.id.toString()} is waiting for the deposit to be confirmed. It goes live by itself; you can follow it in My offers.`}
-            </span>
-          </p>
-          <p className={cn("text-xs", inkMid)}>
-            You can cancel it any time from My offers. When it sells, the
-            payment goes straight to your wallet.
-          </p>
-          <Button onClick={onClose}>Close</Button>
-        </div>
+        <Published id={stage.id} openAtStart={stage.open} onClose={onClose} />
       ) : (
         <div className="flex flex-col gap-4">
           <div className="inline-flex w-fit rounded-md border border-[color:var(--term-border)] p-0.5 font-mono text-[11px]">
@@ -430,5 +417,55 @@ function Body({ onClose }: { onClose: () => void }) {
         </div>
       )}
     </DialogContent>
+  );
+}
+
+/** The end of a new offer, followed live until the deposit is confirmed and the offer is open. */
+function Published({
+  id,
+  openAtStart,
+  onClose,
+}: {
+  id: bigint;
+  openAtStart: boolean;
+  onClose: () => void;
+}) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), WATCH_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const { data: live } = useWatchedOffer(id, !openAtStart && !slow);
+  const open = openAtStart || live?.__kind__ === "Open";
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="flex items-center gap-2 text-sm" aria-live="polite">
+        {open ? (
+          <Chip tone="good">
+            <Check className="size-3" aria-hidden="true" /> Open
+          </Chip>
+        ) : (
+          <Chip tone="warn">
+            {!slow && (
+              <LoaderCircle
+                className="size-3 animate-spin"
+                aria-hidden="true"
+              />
+            )}{" "}
+            Pending
+          </Chip>
+        )}
+        <span>
+          {open
+            ? `Offer #${id.toString()} is live.`
+            : `Offer #${id.toString()} is waiting for the deposit to be confirmed. It goes live by itself; you can follow it in My offers.`}
+        </span>
+      </p>
+      <p className={cn("text-xs", inkMid)}>
+        You can cancel it any time from My offers. When it sells, the payment
+        goes straight to your wallet.
+      </p>
+      <Button onClick={onClose}>Close</Button>
+    </div>
   );
 }
