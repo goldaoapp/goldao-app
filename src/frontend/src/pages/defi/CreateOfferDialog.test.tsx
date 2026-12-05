@@ -68,8 +68,18 @@ describe("CreateOfferDialog", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it("says the offer is pending while its deposit is not confirmed", async () => {
+    create.mockResolvedValue({ ok: true, id: 13n, open: false });
+    openSellGoldao();
+    type(/You sell/, "100");
+    type(/You ask/, "0.26");
+    publish();
+    await waitFor(() => expect(screen.getByText("Pending")).toBeTruthy());
+    expect(screen.queryByText("Offer #13 is live.")).toBeNull();
+  });
+
   it("publishes with the chosen side, amounts and expiry", async () => {
-    create.mockResolvedValue({ ok: true, id: 12n });
+    create.mockResolvedValue({ ok: true, id: 12n, open: true });
     openSellGoldao();
     type(/You sell/, "100");
     type(/You ask/, "0.26");
@@ -87,7 +97,7 @@ describe("CreateOfferDialog", () => {
   });
 
   it("expires in 1 year by default and offers no option without expiry", async () => {
-    create.mockResolvedValue({ ok: true, id: 3n });
+    create.mockResolvedValue({ ok: true, id: 3n, open: true });
     openSellGoldao();
     expect(
       screen
