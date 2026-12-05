@@ -26,6 +26,17 @@ export const APPROVE_TTL_MS = 10 * 60_000;
 /** An existing authorization that ends sooner than this is replaced instead of reused. */
 export const ALLOWANCE_MIN_LIFE_MS = 6 * 60_000;
 
+/**
+ * Time of the canister in ms, as read with the desk settings. Every time decision of the flows uses
+ * it, never the clock of the device, so the app and the desk always agree.
+ */
+export const deskNowMs = (config: DefiConfig): number =>
+  Number(config.now / 1_000_000n);
+
+/** When a new authorization ends, counted from the time of the canister. */
+const approveExpiry = (config: DefiConfig): bigint =>
+  config.now + BigInt(APPROVE_TTL_MS) * 1_000_000n;
+
 /** Longest wait for a list refresh after an action. The action is already done; the lists catch up. */
 export const REFRESH_WAIT_MS = 5_000;
 
@@ -123,9 +134,6 @@ export function checkOffer(
   if (Number(fresh.expiresAt / 1_000_000n) - nowMs < MIN_LIFE_MS) {
     return fail("expiring", "This offer is about to expire.");
   }
-  if (Number(fresh.acceptAfter / 1_000_000n) > nowMs) {
-    return fail("cooldown", "This offer is paused for a few minutes.");
-  }
   return { ok: true };
 }
 
@@ -135,11 +143,11 @@ export type AcceptDeps = {
   readConfig: () => Promise<DefiConfig>;
   /** A fresh read of one open offer, or null when it is not in the book anymore. */
   readOffer: (id: bigint, side: Side) => Promise<OfferView | null>;
-  /** Balance and allowance straight from the ledger. */
+  /** Balance and allowance straight from the ledger. An allowance ending before nowMs plus a margin counts as 0. */
   readBalance: (asset: Asset) => Promise<bigint>;
-  readAllowance: (asset: Asset) => Promise<bigint>;
-  /** Authorizes the desk for exactly `amount`; the ledger drops it after `ttlMs`. */
-  approve: (asset: Asset, amount: bigint, ttlMs: number) => Promise<void>;
+  readAllowance: (asset: Asset, nowMs: number) => Promise<bigint>;
+  /** Authorizes the desk for exactly `amount`; the ledger drops it at `expiresAtNs`. */
+  approve: (asset: Asset, amount: bigint, expiresAtNs: bigint) => Promise<void>;
   accept: (
     id: bigint,
     side: Side,
@@ -147,7 +155,6 @@ export type AcceptDeps = {
     ask: bigint,
     feeBps: bigint,
   ) => Promise<{ ok: true; status: StatusView } | { ok: false; err: string }>;
-  now: () => number;
   onStep?: (step: AcceptStep) => void;
 };
 
@@ -184,7 +191,7 @@ const UNSURE_MESSAGE =
 async function gate(
   deps: AcceptDeps,
   seen: SeenOffer,
-): Promise<Pass | Failure> {
+): Promise<{ ok: true; config: DefiConfig } | Failure> {
   const [config, prod, offer] = await Promise.all([
     deps.readConfig(),
     deps.isProduction(),
@@ -195,7 +202,8 @@ async function gate(
   if (config.swapFeeBps !== seen.feeBps) {
     return fail("fee", "The swap fee changed. Review the offer again.");
   }
-  return checkOffer(seen, offer, deps.me, deps.now());
+  const o = checkOffer(seen, offer, deps.me, deskNowMs(config));
+  return o.ok ? { ok: true, config } : o;
 }
 
 /**
@@ -224,9 +232,10 @@ export async function runAccept(
     deps.onStep?.("check");
     const first = await gate(deps, seen);
     if (!first.ok) return first;
+    const nowMs = deskNowMs(first.config);
     const [balance, allowance] = await Promise.all([
       deps.readBalance(pay.asset),
-      deps.readAllowance(pay.asset),
+      deps.readAllowance(pay.asset, nowMs),
     ]);
     // An authorization of exactly this payment is reused. Any other one, smaller or larger, is
     // replaced by one of the exact amount, so nothing more than the payment stays authorized.
@@ -240,14 +249,14 @@ export async function runAccept(
 
     if (allowance !== need) {
       deps.onStep?.("approve");
-      await deps.approve(pay.asset, need, APPROVE_TTL_MS);
+      await deps.approve(pay.asset, need, approveExpiry(first.config));
     }
 
     // Only the ledger is read again: its answers are verified. The desk repeats its own checks.
     deps.onStep?.("recheck");
     const [balance2, allowance2] = await Promise.all([
       deps.readBalance(pay.asset),
-      deps.readAllowance(pay.asset),
+      deps.readAllowance(pay.asset, nowMs),
     ]);
     if (allowance2 < need) {
       return fail(
@@ -341,8 +350,8 @@ export type CreateDeps = {
   isProduction: () => Promise<boolean>;
   readConfig: () => Promise<DefiConfig>;
   readBalance: (asset: Asset) => Promise<bigint>;
-  readAllowance: (asset: Asset) => Promise<bigint>;
-  approve: (asset: Asset, amount: bigint, ttlMs: number) => Promise<void>;
+  readAllowance: (asset: Asset, nowMs: number) => Promise<bigint>;
+  approve: (asset: Asset, amount: bigint, expiresAtNs: bigint) => Promise<void>;
   create: (
     input: CreateInput,
   ) => Promise<{ ok: true; id: bigint } | { ok: false; err: string }>;
@@ -404,9 +413,10 @@ export async function runCreate(
     deps.onStep?.("check");
     const first = await createGate(deps, input);
     if (!first.ok) return first;
+    const nowMs = deskNowMs(first.config);
     const [balance, allowance] = await Promise.all([
       deps.readBalance(sell.asset),
-      deps.readAllowance(sell.asset),
+      deps.readAllowance(sell.asset, nowMs),
     ]);
     // Same rule as for a payment: only an authorization of exactly this amount is reused.
     const approveFee = allowance === need ? 0n : fee;
@@ -419,13 +429,13 @@ export async function runCreate(
 
     if (allowance !== need) {
       deps.onStep?.("approve");
-      await deps.approve(sell.asset, need, APPROVE_TTL_MS);
+      await deps.approve(sell.asset, need, approveExpiry(first.config));
     }
 
     deps.onStep?.("recheck");
     const [balance2, allowance2] = await Promise.all([
       deps.readBalance(sell.asset),
-      deps.readAllowance(sell.asset),
+      deps.readAllowance(sell.asset, nowMs),
     ]);
     if (allowance2 < need) {
       return fail(
@@ -454,7 +464,7 @@ export async function runCreate(
 async function createGate(
   deps: CreateDeps,
   input: CreateInput,
-): Promise<Pass | Failure> {
+): Promise<{ ok: true; config: DefiConfig } | Failure> {
   const [config, prod] = await Promise.all([
     deps.readConfig(),
     deps.isProduction(),
@@ -462,5 +472,5 @@ async function createGate(
   const c = checkConfig(config, prod);
   if (!c.ok) return c;
   const problem = termsProblem(config, input);
-  return problem ? fail("terms", problem) : { ok: true };
+  return problem ? fail("terms", problem) : { ok: true, config };
 }
