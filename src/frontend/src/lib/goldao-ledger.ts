@@ -472,7 +472,8 @@ export async function approveSpender(
 }
 
 /**
- * Authorizes the DeFi desk (a subaccount of the app canister) on GOLDAO or ICP. Always expires.
+ * Authorizes the DeFi desk (a subaccount of the app canister) on GOLDAO or ICP. Always expires, at a
+ * time counted from the clock of the canister, never from the clock of the device.
  * Kept apart from approveSpender so the game can never reach the ICP ledger.
  */
 export async function approveDesk(
@@ -480,7 +481,7 @@ export async function approveDesk(
   spender: string,
   spenderSubaccount: Uint8Array,
   amount: bigint,
-  expiresInMs: number,
+  expiresAtNs: bigint,
   ledgerId: string,
 ): Promise<void> {
   return approveOn(
@@ -488,9 +489,10 @@ export async function approveDesk(
     identity,
     spender,
     amount,
-    expiresInMs,
+    undefined,
     ledgerId,
     spenderSubaccount,
+    expiresAtNs,
   );
 }
 
@@ -502,6 +504,7 @@ async function approveOn(
   expiresInMs?: number,
   ledgerId?: string,
   spenderSubaccount?: Uint8Array,
+  expiresAtNs?: bigint,
 ): Promise<void> {
   const l = await signedLedger(identity, ledgerId, allowed);
   let res: { Ok: bigint } | { Err: Record<string, unknown> };
@@ -518,9 +521,10 @@ async function approveOn(
     });
   try {
     res = await send(
-      expiresInMs === undefined
-        ? undefined
-        : BigInt(Date.now() + expiresInMs) * 1_000_000n,
+      expiresAtNs ??
+        (expiresInMs === undefined
+          ? undefined
+          : BigInt(Date.now() + expiresInMs) * 1_000_000n),
     );
     // A device clock that is behind gives an expiry the ledger sees as past. The ledger tells its own
     // time, so the authorization is asked once more with the expiry counted from that time.
