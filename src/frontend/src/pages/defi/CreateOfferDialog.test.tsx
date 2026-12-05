@@ -20,7 +20,9 @@ const config = {
 };
 let balances: Record<string, bigint> | undefined;
 vi.mock("./useDefiTrade", () => ({ useCreateOffer: () => create }));
+let watched: { __kind__: string } | undefined;
 vi.mock("./useDefi", () => ({
+  useWatchedOffer: () => ({ data: watched }),
   useDefiConfig: () => ({ data: config }),
   useSwapPrice: () => ({ data: 0.0026 }),
 }));
@@ -31,14 +33,16 @@ vi.mock("./useDefiWallet", () => ({
 beforeEach(() => {
   create.mockReset();
   balances = { GOLDAO: 2000n * E8S, ICP: 5n * E8S };
+  watched = undefined;
 });
 afterEach(cleanup);
 
 const open = () => render(<CreateOfferDialog open onClose={() => {}} />);
 // Most cases start from a GOLDAO sale, so they switch away from the default side first.
 const openSellGoldao = () => {
-  open();
+  const view = open();
   fireEvent.click(screen.getByRole("button", { name: "Sell GOLDAO" }));
+  return view;
 };
 const type = (label: RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -76,6 +80,18 @@ describe("CreateOfferDialog", () => {
     publish();
     await waitFor(() => expect(screen.getByText("Pending")).toBeTruthy());
     expect(screen.queryByText("Offer #13 is live.")).toBeNull();
+  });
+
+  it("shows the offer as live as soon as its deposit is confirmed", async () => {
+    create.mockResolvedValue({ ok: true, id: 13n, open: false });
+    const view = openSellGoldao();
+    type(/You sell/, "100");
+    type(/You ask/, "0.26");
+    publish();
+    await waitFor(() => expect(screen.getByText("Pending")).toBeTruthy());
+    watched = { __kind__: "Open" };
+    view.rerender(<CreateOfferDialog open onClose={() => {}} />);
+    expect(screen.getByText("Offer #13 is live.")).toBeTruthy();
   });
 
   it("publishes with the chosen side, amounts and expiry", async () => {
