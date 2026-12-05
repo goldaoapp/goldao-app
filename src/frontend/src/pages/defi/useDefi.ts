@@ -88,6 +88,21 @@ export function useMyOffers(enabled: boolean) {
   });
 }
 
+/**
+ * Status of one offer of the signed-in person, read every two seconds while `active`. Used right after
+ * a trade so the dialog can show the result as it happens. Shares the cache of My offers.
+ */
+export function useWatchedOffer(id: bigint, active: boolean) {
+  const { actor, principalId } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "mine", principalId],
+    queryFn: () => actor!.defiMyOffers(),
+    enabled: !!actor && active,
+    select: (all: OfferView[]) => all.find((o) => o.id === id)?.status,
+    refetchInterval: active ? 2_000 : false,
+  });
+}
+
 export function useRecentTrades(enabled: boolean) {
   const { actor } = useAuth();
   return useQuery({
