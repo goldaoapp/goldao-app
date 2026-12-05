@@ -219,19 +219,9 @@ export const isUnbounded = (max: bigint): boolean => max >= 10n ** 18n;
 export const icpBlockUrl = (block: bigint): string =>
   `https://dashboard.internetcomputer.org/tokens/tx/${block.toString()}`;
 
-/** Minutes left of the waiting time after a failed accept, or 0 when there is none. */
-export function cooldownMinutes(acceptAfterNs: bigint, nowMs: number): number {
-  const ms = nsToMs(acceptAfterNs) - nowMs;
-  return ms > 0 ? Math.ceil(ms / 60_000) : 0;
-}
-
 /** True when a new taker can accept the offer right now. */
 export function isTradable(o: OfferView, nowMs: number): boolean {
-  return (
-    o.status.__kind__ === "Open" &&
-    nsToMs(o.expiresAt) > nowMs &&
-    cooldownMinutes(o.acceptAfter, nowMs) === 0
-  );
+  return o.status.__kind__ === "Open" && nsToMs(o.expiresAt) > nowMs;
 }
 
 export type Tone = "good" | "warn" | "gold" | "mute";
