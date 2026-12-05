@@ -76,7 +76,7 @@ describe("OfferList", () => {
   it("lists the sell offers above the middle and the buy offers below it", () => {
     book({
       asks: [ask({ id: 1n }), ask({ id: 2n, askAmount: 300n * E8S })],
-      bids: [bid({ id: 3n }), bid({ id: 4n, askAmount: 900n * E8S })],
+      bids: [bid({ id: 3n }), bid({ id: 4n, askAmount: 1_100n * E8S })],
       action: (o) => <button type="button">act {o.id.toString()}</button>,
     });
     const order = Array.from(table().querySelectorAll("tbody tr")).map(
