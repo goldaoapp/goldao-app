@@ -26,6 +26,21 @@ export const APPROVE_TTL_MS = 10 * 60_000;
 /** An existing authorization that ends sooner than this is replaced instead of reused. */
 export const ALLOWANCE_MIN_LIFE_MS = 6 * 60_000;
 
+/** Longest wait for a list refresh after an action. The action is already done; the lists catch up. */
+export const REFRESH_WAIT_MS = 5_000;
+
+/** The result of `p`, or `fallback` when it fails or takes longer than `ms`. */
+export function withTimeout<T>(
+  p: Promise<T>,
+  ms: number,
+  fallback: T,
+): Promise<T> {
+  return Promise.race([
+    p.catch(() => fallback),
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}
+
 export type Failure = { ok: false; code: string; message: string };
 export type Pass = { ok: true };
 
