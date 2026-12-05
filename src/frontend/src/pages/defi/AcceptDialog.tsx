@@ -11,6 +11,7 @@ import {
   afterTakerFees,
   deltaVsSwap,
   fmtAmount,
+  fmtAmountExact,
   fmtBps,
   fmtRate,
   rateOf,
@@ -26,7 +27,7 @@ import { useState } from "react";
 import type { OfferView, StatusView } from "../../backend";
 import { Chip, DeltaChip, TokenAmount } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
-import { useDefiConfig, useSwapQuotes } from "./useDefi";
+import { useDefiConfig, useSwapQuoteState } from "./useDefi";
 import { useAcceptOffer } from "./useDefiTrade";
 import { useWalletBalances } from "./useDefiWallet";
 
@@ -80,7 +81,8 @@ function Body({
   const [stage, setStage] = useState<Stage>({ kind: "review" });
   const accept = useAcceptOffer();
   const { data: balances } = useWalletBalances();
-  const [swapOut] = useSwapQuotes([seen]);
+  const { quote: swapOut, loading: quoteLoading } = useSwapQuoteState(seen);
+  const [understood, setUnderstood] = useState(false);
   const { data: config } = useDefiConfig();
   const feeBps = config?.swapFeeBps;
 
@@ -93,6 +95,9 @@ function Body({
   const have = balances?.[pay.asset];
   const short = have !== undefined && have < pay.amount + payFee;
   const busy = stage.kind === "working";
+  // Compared with swapping the same payment on ICPSwap: a note from 5% worse, and an explicit
+  // confirmation from 20% worse or when there is no price to compare with.
+  const market = marketCheck(delta, swapOut, quoteLoading);
 
   const confirm = async () => {
     if (feeBps === undefined) return;
@@ -140,7 +145,7 @@ function Body({
         <div className="flex flex-col gap-4">
           <dl className="flex flex-col gap-3 text-sm">
             <Row label="You pay">
-              <TokenAmount asset={pay.asset} amount={pay.amount} />
+              <TokenAmount asset={pay.asset} amount={pay.amount} exact />
             </Row>
             <Row label="You receive">
               <TokenAmount asset={get.asset} amount={net} />
@@ -179,9 +184,9 @@ function Body({
               </p>
               <Row label="Taken from your wallet, at most">
                 <span className="font-mono text-xs">
-                  {fmtAmount(pay.amount + payFee * 2n, pay.asset)} {pay.asset}{" "}
+                  {fmtAmountExact(pay.amount + payFee * 2n)} {pay.asset}{" "}
                   <span className={inkFaint}>
-                    ({fmtAmount(pay.amount, pay.asset)} +{" "}
+                    ({fmtAmountExact(pay.amount)} +{" "}
                     {fmtAmount(payFee * 2n, pay.asset)} fees)
                   </span>
                 </span>
@@ -194,6 +199,29 @@ function Body({
               Not enough {pay.asset}. You have{" "}
               {fmtAmount(have ?? 0n, pay.asset)} {pay.asset}.
             </p>
+          )}
+
+          {market.note && (
+            <p
+              role="alert"
+              className="text-xs text-[color:var(--term-warn)]"
+              data-ocid="defi.accept.market"
+            >
+              {market.note}
+            </p>
+          )}
+          {market.confirm && (
+            <label className="flex items-start gap-2 text-xs text-[color:var(--term-warn)]">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={understood}
+                disabled={busy}
+                onChange={(e) => setUnderstood(e.target.checked)}
+                data-ocid="defi.accept.understood"
+              />
+              I understand and still want to take this offer.
+            </label>
           )}
 
           {busy && <TradeProgress steps={STEP_LABELS} current={stage.step} />}
@@ -218,7 +246,13 @@ function Body({
                   Cancel
                 </Button>
                 <Button
-                  disabled={busy || short || feeBps === undefined}
+                  disabled={
+                    busy ||
+                    short ||
+                    feeBps === undefined ||
+                    quoteLoading ||
+                    (market.confirm && !understood)
+                  }
                   onClick={() => void confirm()}
                   data-ocid="defi.accept.confirm"
                 >
@@ -254,6 +288,34 @@ function Body({
       )}
     </DialogContent>
   );
+}
+
+/** What to say about the price of the offer compared with ICPSwap. */
+export function marketCheck(
+  delta: number | null,
+  swapOut: bigint | null,
+  loading: boolean,
+): { note: string; confirm: boolean } {
+  if (loading) return { note: "", confirm: false };
+  if (swapOut === null || delta === null) {
+    return {
+      note: "There is no ICPSwap price to compare this offer with right now.",
+      confirm: true,
+    };
+  }
+  if (delta < -20) {
+    return {
+      note: `This offer gives ${Math.abs(delta).toFixed(1)}% less than swapping the same amount on ICPSwap.`,
+      confirm: true,
+    };
+  }
+  if (delta < -5) {
+    return {
+      note: `This offer gives ${Math.abs(delta).toFixed(1)}% less than swapping the same amount on ICPSwap.`,
+      confirm: false,
+    };
+  }
+  return { note: "", confirm: false };
 }
 
 function Row({
