@@ -176,7 +176,7 @@ describe("needsAdvance", () => {
     expect(needsAdvance(offer({ status: st("Completed") }), NOW)).toBe(false);
     expect(needsAdvance(offer({ status: st("NeedsReview") }), NOW)).toBe(false);
   });
-  it("leaves a deposit to its maker and a payment to its taker", () => {
+  it("leaves a deposit to its maker and a payment to its maker and taker", () => {
     const st = (k: string) => ({ __kind__: k, [k]: null }) as never;
     const maker = "aaaaa-aa";
     const taker = Principal.fromText("2vxsx-fae");
@@ -189,7 +189,8 @@ describe("needsAdvance", () => {
     );
     const locked = offer({ status: st("Locked"), taker });
     expect(needsAdvance(locked, NOW, taker.toText())).toBe(true);
-    expect(needsAdvance(locked, NOW, maker)).toBe(false);
+    expect(needsAdvance(locked, NOW, maker)).toBe(true);
+    expect(needsAdvance(locked, NOW, other)).toBe(false);
     expect(needsAdvance(offer({ status: st("Paid"), taker }), NOW, other)).toBe(
       true,
     );
