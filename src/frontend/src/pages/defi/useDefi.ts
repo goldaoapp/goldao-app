@@ -143,6 +143,22 @@ export function useSwapQuotes(offers: OfferView[]): Array<bigint | null> {
   return results.map((r) => r.data ?? null);
 }
 
+/** The ICPSwap quote of one offer, and whether it is still being fetched. Shares the cache above. */
+export function useSwapQuoteState(o: OfferView): {
+  quote: bigint | null;
+  loading: boolean;
+} {
+  const { pay } = takerLegs(o);
+  const r = useQuery({
+    queryKey: [KEY, "quote", pay.asset, pay.amount.toString()],
+    queryFn: () => quote(pay.asset, pay.amount),
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  return { quote: r.data ?? null, loading: r.isLoading };
+}
+
 async function quote(payAsset: Asset, amount: bigint): Promise<bigint | null> {
   return getPoolQuote(
     POOLS.GOLDAO_ICP.id,
