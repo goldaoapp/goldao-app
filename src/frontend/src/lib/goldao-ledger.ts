@@ -505,20 +505,30 @@ async function approveOn(
 ): Promise<void> {
   const l = await signedLedger(identity, ledgerId, allowed);
   let res: { Ok: bigint } | { Err: Record<string, unknown> };
-  try {
-    res = await l.icrc2_approve({
+  const send = (expiresAtNs: bigint | undefined) =>
+    l.icrc2_approve({
       from_subaccount: [],
       spender: acct(spender, spenderSubaccount),
       amount,
       expected_allowance: [],
-      expires_at:
-        expiresInMs === undefined
-          ? []
-          : [BigInt(Date.now() + expiresInMs) * 1_000_000n],
+      expires_at: expiresAtNs === undefined ? [] : [expiresAtNs],
       fee: [],
       memo: [],
       created_at_time: [],
     });
+  try {
+    res = await send(
+      expiresInMs === undefined
+        ? undefined
+        : BigInt(Date.now() + expiresInMs) * 1_000_000n,
+    );
+    // A device clock that is behind gives an expiry the ledger sees as past. The ledger tells its own
+    // time, so the authorization is asked once more with the expiry counted from that time.
+    const expired = "Err" in res ? res.Err.Expired : undefined;
+    if (expiresInMs !== undefined && expired) {
+      const ledgerTime = (expired as { ledger_time: bigint }).ledger_time;
+      res = await send(ledgerTime + BigInt(expiresInMs) * 1_000_000n);
+    }
   } catch (e) {
     // The certificate check failed after the call was sent: the approval may be in place.
     if (isCertError(e)) {
