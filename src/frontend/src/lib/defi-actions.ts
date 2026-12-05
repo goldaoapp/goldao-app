@@ -1,11 +1,12 @@
-// Flows that move the person's funds on the DeFi page. Each one re-reads everything it depends on
-// right before acting, and compares it with fixed constants instead of trusting what the backend or
-// the page state says. The network calls are passed in, so the rules can be tested alone.
+// Flows that move the person's funds on the DeFi page. Ledgers and the desk account always come from
+// the constants of this app, never from what the backend reports. The checks here only spare the
+// person a fee or a call that would fail: the desk and the ledgers enforce the rules themselves.
+// The network calls are passed in, so the rules can be tested alone.
 
 import type { DefiConfig, OfferView, Side, StatusView } from "../backend";
 import { type Asset, fmtAmount, isUnbounded, takerLegs } from "./defi-format";
 import { SEND_FEE, checkRecipient } from "./defi-wallet";
-import { GOLDAO_LEDGER, ICP_LEDGER, TransferUnknown } from "./goldao-ledger";
+import { TransferUnknown } from "./goldao-ledger";
 
 /** The production canister. Offers are made and accepted only there. Fixed in the code on purpose. */
 export const DEFI_CANISTER = "epksw-wiaaa-aaaad-agwna-cai";
@@ -61,16 +62,13 @@ const fail = (code: string, message: string): Failure => ({
   message,
 });
 
-const sameBytes = (a: Uint8Array, b: Uint8Array) =>
-  a.length === b.length && a.every((v, i) => v === b[i]);
-
 /** What the person saw on screen when they chose the offer, including the swap fee shown. */
 export type SeenOffer = Pick<
   OfferView,
   "id" | "side" | "sellAmount" | "askAmount"
 > & { feeBps: bigint };
 
-/** Config values that must match this app's own constants before any funds are touched. */
+/** Whether the desk takes new operations, and charges the fees this app counts with. */
 export function checkConfig(
   config: DefiConfig,
   isProduction: boolean,
@@ -88,19 +86,8 @@ export function checkConfig(
   if (!config.ledgersChecked) {
     return fail("closed", "The desk is not open yet.");
   }
-  if (config.productionCanister !== DEFI_CANISTER) {
-    return fail(
-      "config",
-      "The desk settings do not match this app. Reload the page.",
-    );
-  }
-  if (
-    config.goldaoLedger !== GOLDAO_LEDGER ||
-    config.icpLedger !== ICP_LEDGER ||
-    config.goldaoFee !== SEND_FEE.GOLDAO ||
-    config.icpFee !== SEND_FEE.ICP ||
-    !sameBytes(config.spenderSubaccount, DEFI_SPENDER_SUB)
-  ) {
+  // The fees go into the amount authorized, so a different fee would waste an authorization.
+  if (config.goldaoFee !== SEND_FEE.GOLDAO || config.icpFee !== SEND_FEE.ICP) {
     return fail(
       "config",
       "The desk settings do not match this app. Reload the page.",
@@ -276,7 +263,6 @@ export type SendDeps = {
   me: string;
   /** Principals that must never receive tokens from the wallet. */
   blocked: readonly string[];
-  readBalance: (asset: Asset) => Promise<bigint>;
   transfer: (asset: Asset, to: string, amount: bigint) => Promise<void>;
 };
 
@@ -302,13 +288,7 @@ export async function runSend(
     const to = checkRecipient(input.to, deps.me, deps.blocked);
     if (!to.ok) return fail("recipient", to.reason);
     if (input.amount <= 0n) return fail("amount", "Enter an amount.");
-    const balance = await deps.readBalance(input.asset);
-    if (balance < input.amount + SEND_FEE[input.asset]) {
-      return fail(
-        "funds",
-        `Not enough ${input.asset}. The network fee is paid on top.`,
-      );
-    }
+    // The ledger refuses a transfer the balance cannot cover, without charging a fee.
     await deps.transfer(input.asset, to.principal, input.amount);
     return { ok: true };
   } catch (e) {
