@@ -57,6 +57,12 @@ describe("AcceptDialog", () => {
     expect(screen.getByText("260.0002 ICP")).toBeTruthy();
   });
 
+  it("breaks the wallet total into payment and network fees", () => {
+    open();
+    expect(screen.getByText("Taken from your wallet, at most")).toBeTruthy();
+    expect(screen.getByText("(260 + 0.0002 fees)")).toBeTruthy();
+  });
+
   it("shows the swap fee with its amount", () => {
     open();
     expect(screen.getByText("Swap fee")).toBeTruthy();
