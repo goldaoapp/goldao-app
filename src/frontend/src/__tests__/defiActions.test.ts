@@ -120,10 +120,18 @@ describe("runAccept", () => {
     expect(given).toBe(3n * E8S + 10_000n);
   });
 
-  it("does not authorize again when the allowance already covers it", async () => {
-    const { d, calls } = deps({ readAllowance: async () => 5n * E8S });
+  it("does not authorize again when the allowance is exactly the payment", async () => {
+    const { d, calls } = deps({
+      readAllowance: async () => 3n * E8S + 10_000n,
+    });
     await runAccept(d, seen);
     expect(calls).toEqual(["accept"]);
+  });
+
+  it("replaces a larger allowance with one of the exact payment", async () => {
+    const { d, calls } = deps({ readAllowance: async () => 5n * E8S });
+    await runAccept(d, seen);
+    expect(calls).toEqual(["approve", "accept"]);
   });
 
   it("stops before authorizing when the balance does not cover payment and fees", async () => {
@@ -135,7 +143,7 @@ describe("runAccept", () => {
 
   it("needs only one fee when the authorization is already in place", async () => {
     const { d, calls } = deps({
-      readAllowance: async () => 5n * E8S,
+      readAllowance: async () => 3n * E8S + 10_000n,
       readBalance: async () => 3n * E8S + 10_000n,
     });
     expect(await runAccept(d, seen)).toMatchObject({ ok: true });
@@ -499,10 +507,18 @@ describe("runCreate", () => {
     expect(asset).toBe("ICP");
   });
 
-  it("does not authorize again when the allowance already covers it", async () => {
-    const { d, calls } = createDeps({ readAllowance: async () => 2000n * E8S });
+  it("does not authorize again when the allowance is exactly the amount", async () => {
+    const { d, calls } = createDeps({
+      readAllowance: async () => 1000n * E8S + 1_000_000_000n,
+    });
     await runCreate(d, terms);
     expect(calls).toEqual(["create"]);
+  });
+
+  it("replaces a larger allowance with one of the exact amount", async () => {
+    const { d, calls } = createDeps({ readAllowance: async () => 2000n * E8S });
+    await runCreate(d, terms);
+    expect(calls).toEqual(["approve", "create"]);
   });
 
   it("refuses before authorizing when the balance does not cover amount and both fees", async () => {
