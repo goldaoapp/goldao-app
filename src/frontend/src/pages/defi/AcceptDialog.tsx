@@ -23,7 +23,7 @@ import { SEND_FEE } from "@/lib/defi-wallet";
 import { inkFaint, inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import { Check } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { OfferView, StatusView } from "../../backend";
 import { Chip, DeltaChip, TokenAmount } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
@@ -43,6 +43,9 @@ const STEP_LABELS = [
   "Checking again",
   "Paying",
 ] as const;
+
+/** How long the accept button waits for the ICPSwap price before going on without it. */
+const QUOTE_WAIT_MS = 8_000;
 
 /** The payment went through when the desk is already releasing the escrow or has finished. */
 const isSettled = (s: StatusView) =>
@@ -81,7 +84,14 @@ function Body({
   const [stage, setStage] = useState<Stage>({ kind: "review" });
   const accept = useAcceptOffer();
   const { data: balances } = useWalletBalances();
-  const { quote: swapOut, loading: quoteLoading } = useSwapQuoteState(seen);
+  const { quote: swapOut, loading: quoteFetching } = useSwapQuoteState(seen);
+  // The price is waited for a few seconds at most; after that it counts as missing.
+  const [quoteWaitOver, setQuoteWaitOver] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setQuoteWaitOver(true), QUOTE_WAIT_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const quoteLoading = quoteFetching && !quoteWaitOver;
   const [understood, setUnderstood] = useState(false);
   const { data: config } = useDefiConfig();
   const feeBps = config?.swapFeeBps;
