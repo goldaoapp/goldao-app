@@ -5,13 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { sessionTooLongForAdmin } from "@/lib/session";
 import { inkMid, panel } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
-import {
-  ArrowLeftRight,
-  ChevronDown,
-  Plus,
-  ShieldCheck,
-  TriangleAlert,
-} from "lucide-react";
+import { ArrowLeftRight, ChevronDown, Plus, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { type OfferView, PauseReason, Side } from "../../backend";
 import { AdminSessionLock } from "../game/AdminSessionLock";
@@ -204,10 +198,6 @@ export default function DefiPage() {
               ))}
             </div>
           </details>
-          <p className="flex items-center justify-center gap-1.5 text-center font-mono text-[11px] text-[color:var(--term-ink-faint)]">
-            <ShieldCheck className="size-3.5 shrink-0" aria-hidden="true" />
-            Real GOLDAO and ICP. Each transfer pays the ledger fee of its token.
-          </p>
         </TabsContent>
 
         <TabsContent value="mine">
