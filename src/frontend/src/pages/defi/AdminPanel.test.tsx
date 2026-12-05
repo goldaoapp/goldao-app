@@ -10,6 +10,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminView__1, OfferView } from "../../backend";
 import AdminPanel from "./AdminPanel";
 
+let blockOk = true;
+const checkAskBlock = vi.fn(async () => ({
+  ok: blockOk,
+  checks: [
+    {
+      label: "Amount",
+      expected: "1",
+      found: blockOk ? "1" : "2",
+      ok: blockOk,
+    },
+  ],
+}));
+vi.mock("@/lib/defi-blocks", () => ({
+  checkAskBlock: (...a: unknown[]) => checkAskBlock(...(a as [])),
+}));
+
 const E8S = 100_000_000n;
 let isAdmin = true;
 let view: {
@@ -109,16 +125,38 @@ describe("AdminPanel", () => {
   });
 
   it("resolves an unanswered taker payment with the block that was typed", async () => {
+    blockOk = true;
     render(<AdminPanel />);
     fireEvent.change(screen.getByLabelText("Block of the taker payment"), {
       target: { value: "4082" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    const resolve = () =>
+      screen.getByRole("button", { name: "Resolve" }) as HTMLButtonElement;
+    // A block must pass the ledger check before it can be used.
+    expect(resolve().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Check block" }));
+    await waitFor(() => expect(resolve().disabled).toBe(false));
+    fireEvent.click(resolve());
     expect(actions.resolve).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
     await waitFor(() =>
       expect(actions.resolve).toHaveBeenCalledWith(9n, 4082n),
     );
+  });
+
+  it("keeps Resolve disabled when the block does not match the offer", async () => {
+    blockOk = false;
+    render(<AdminPanel />);
+    fireEvent.change(screen.getByLabelText("Block of the taker payment"), {
+      target: { value: "4083" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check block" }));
+    await waitFor(() => expect(screen.getByText("NO")).toBeTruthy());
+    expect(
+      (screen.getByRole("button", { name: "Resolve" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(actions.resolve).not.toHaveBeenCalled();
   });
 
   it("resolves with no block when the field is empty, and refuses a bad block", async () => {
