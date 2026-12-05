@@ -137,16 +137,6 @@ export default function WalletTab() {
               </li>
             ))}
           </ul>
-          <p
-            className={cn(
-              "border-t border-[color:var(--term-border-faint)] px-4 py-3 text-xs sm:px-5",
-              inkMid,
-            )}
-          >
-            These tokens are held in escrow. They come back to your wallet when
-            the offer is cancelled or expires, or go to the buyer when it
-            completes.
-          </p>
         </div>
       )}
 
