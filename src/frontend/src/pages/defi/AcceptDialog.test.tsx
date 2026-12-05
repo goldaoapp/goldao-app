@@ -1,5 +1,6 @@
 import { Principal } from "@icp-sdk/core/principal";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -13,9 +14,12 @@ import AcceptDialog from "./AcceptDialog";
 const accept = vi.fn();
 let balances: Record<string, bigint> | undefined;
 let feeBps: bigint | undefined;
+let quote: bigint | null = 93_500n * 100_000_000n;
+let quoteLoading = false;
 vi.mock("./useDefiTrade", () => ({ useAcceptOffer: () => accept }));
 vi.mock("./useDefi", () => ({
-  useSwapQuotes: () => [93_500n * 100_000_000n],
+  useSwapQuotes: () => [quote],
+  useSwapQuoteState: () => ({ quote, loading: quoteLoading }),
   useDefiConfig: () => ({
     data: feeBps === undefined ? undefined : { swapFeeBps: feeBps },
   }),
@@ -41,6 +45,8 @@ beforeEach(() => {
   accept.mockReset();
   balances = { GOLDAO: 0n, ICP: 500n * E8S };
   feeBps = 30n;
+  quote = 93_500n * 100_000_000n;
+  quoteLoading = false;
 });
 afterEach(cleanup);
 
@@ -61,6 +67,60 @@ describe("AcceptDialog", () => {
     open();
     expect(screen.getByText("Taken from your wallet, at most")).toBeTruthy();
     expect(screen.getByText("(260 + 0.0002 fees)")).toBeTruthy();
+  });
+
+  it("warns when the offer is clearly worse than ICPSwap, without blocking", () => {
+    quote = 110_000n * 100_000_000n;
+    open();
+    expect(screen.getByText(/less than swapping the same amount/)).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("asks for an explicit confirmation when the offer is far worse than ICPSwap", () => {
+    quote = 135_000n * 100_000_000n;
+    open();
+    const button = () =>
+      screen.getByRole("button", {
+        name: "Confirm and pay",
+      }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(button().disabled).toBe(false);
+  });
+
+  it("asks for an explicit confirmation when there is no market price", () => {
+    quote = null;
+    open();
+    expect(screen.getByText(/no ICPSwap price/)).toBeTruthy();
+    expect(screen.getByRole("checkbox")).toBeTruthy();
+  });
+
+  it("goes on without the market price when it takes too long", async () => {
+    vi.useFakeTimers();
+    try {
+      quoteLoading = true;
+      quote = null;
+      open();
+      await act(async () => {
+        vi.advanceTimersByTime(8_100);
+      });
+      expect(screen.getByText(/no ICPSwap price/)).toBeTruthy();
+      expect(screen.getByRole("checkbox")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for the market price before allowing the payment", () => {
+    quoteLoading = true;
+    open();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Confirm and pay",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 
   it("shows the swap fee with its amount", () => {
