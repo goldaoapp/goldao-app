@@ -92,8 +92,10 @@ export default function OfferBook({
         vs ICPSwap compares what you would receive with swapping the same
         payment on ICPSwap right now. It uses ICPSwap's own quote for that exact
         amount, so price impact is included, and it counts the transfer fee of
-        the escrow and the swap fee. Green with a plus means you get more. Gray
-        with a minus means you get less.
+        the escrow and the swap fee. Rates are net: what you really get or pay
+        per ICP once the network fees, the release fee and the swap fee are
+        counted; hover a rate to see the price of the offer before fees. Green
+        with a plus means you get more. Gray with a minus means you get less.
       </p>
     </div>
   );
