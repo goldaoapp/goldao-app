@@ -3,6 +3,7 @@ import {
   type Asset,
   type Tone,
   fmtAmount,
+  fmtAmountExact,
   fmtDeltaShort,
   fmtMore,
   statusInfo,
@@ -94,15 +95,18 @@ export function TokenAmount({
   asset,
   amount,
   className,
+  exact = false,
 }: {
   asset: Asset;
   amount: bigint;
   className?: string;
+  /** All decimals, for what leaves the wallet. Otherwise rounded down to the display decimals. */
+  exact?: boolean;
 }) {
   return (
     <span className={cn("inline-flex items-center gap-1.5", className)}>
       <img src={LOGOS[asset]} alt="" className="size-4 rounded-full" />
-      <span>{fmtAmount(amount, asset)}</span>
+      <span>{exact ? fmtAmountExact(amount) : fmtAmount(amount, asset)}</span>
       <span className="text-[color:var(--term-ink-faint)]">{asset}</span>
     </span>
   );
