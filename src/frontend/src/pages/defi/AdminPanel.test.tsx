@@ -1,3 +1,4 @@
+import { Principal } from "@icp-sdk/core/principal";
 import {
   cleanup,
   fireEvent,
@@ -6,160 +7,209 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import CreateOfferDialog from "./CreateOfferDialog";
+import type { AdminView__1, OfferView } from "../../backend";
+import AdminPanel from "./AdminPanel";
 
-const create = vi.fn();
+let blockOk = true;
+const checkAskBlock = vi.fn(async () => ({
+  ok: blockOk,
+  checks: [
+    {
+      label: "Amount",
+      expected: "1",
+      found: blockOk ? "1" : "2",
+      ok: blockOk,
+    },
+  ],
+}));
+vi.mock("@/lib/defi-blocks", () => ({
+  checkAskBlock: (...a: unknown[]) => checkAskBlock(...(a as [])),
+}));
+
 const E8S = 100_000_000n;
-const config = {
-  goldaoMin: 50n * E8S,
-  goldaoMax: 5000n * E8S,
-  icpMin: 10_000_000n,
-  icpMax: 10n * E8S,
-  minExpiryNs: 3_600n * 1_000_000_000n,
-  maxExpiryNs: 365n * 86_400n * 1_000_000_000n,
+let isAdmin = true;
+let view: {
+  data?: AdminView__1;
+  isLoading: boolean;
+  isError: boolean;
+  error?: Error;
 };
-let balances: Record<string, bigint> | undefined;
-vi.mock("./useDefiTrade", () => ({ useCreateOffer: () => create }));
-vi.mock("./useDefi", () => ({
-  useDefiConfig: () => ({ data: config }),
-  useSwapPrice: () => ({ data: 0.0026 }),
+const actions = {
+  setPaused: vi.fn(),
+  verifyLedgers: vi.fn(),
+  escrowBalance: vi.fn(),
+  resolve: vi.fn(),
+  refund: vi.fn(),
+  sendSwapFee: vi.fn(),
+  advance: vi.fn(),
+};
+vi.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ isAdmin }),
 }));
-vi.mock("./useDefiWallet", () => ({
-  useWalletBalances: () => ({ data: balances }),
+vi.mock("./useDefiAdmin", () => ({
+  useAdminView: () => view,
+  useAdminActions: () => actions,
 }));
+
+const maker = Principal.fromUint8Array(new Uint8Array(29).fill(3));
+const offer = (over: Partial<OfferView> = {}): OfferView =>
+  ({
+    id: 9n,
+    maker,
+    status: { __kind__: "NeedsReview", NeedsReview: "ask" },
+    askAmount: 3n * E8S,
+    expiresAt: 0n,
+    createdAt: 0n,
+    side: "sellGoldao",
+    sellAmount: 1000n * E8S,
+    acceptAfter: 0n,
+    ...over,
+  }) as unknown as OfferView;
+
+const data = (over: Partial<AdminView__1> = {}): AdminView__1 =>
+  ({
+    pause: "none",
+    ledgersChecked: true,
+    needsReview: [offer()],
+    pending: [],
+    events: [
+      {
+        at: 1n,
+        code: "accept_denied",
+        text: "Not enough balance.",
+        level: "info",
+        offerId: 9n,
+      },
+    ],
+    ...over,
+  }) as unknown as AdminView__1;
 
 beforeEach(() => {
-  create.mockReset();
-  balances = { GOLDAO: 2000n * E8S, ICP: 5n * E8S };
+  isAdmin = true;
+  view = { data: data(), isLoading: false, isError: false };
+  for (const f of Object.values(actions))
+    f.mockReset().mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
-const open = () => render(<CreateOfferDialog open onClose={() => {}} />);
-// Most cases start from a GOLDAO sale, so they switch away from the default side first.
-const openSellGoldao = () => {
-  open();
-  fireEvent.click(screen.getByRole("button", { name: "Sell GOLDAO" }));
-};
-const type = (label: RegExp, value: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const publish = () =>
-  fireEvent.click(screen.getByRole("button", { name: "Lock and publish" }));
-
-describe("CreateOfferDialog", () => {
-  it("shows what gets locked, the fees and what comes back if cancelled", () => {
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    expect(screen.getByText("Locked in escrow")).toBeTruthy();
-    // 100 GOLDAO minus the 10 GOLDAO fee of the release.
-    expect(screen.getByText("90 GOLDAO")).toBeTruthy();
-    expect(screen.getByText("20 GOLDAO")).toBeTruthy();
-    expect(screen.getByText(/Your rate: 384.6/)).toBeTruthy();
+describe("AdminPanel", () => {
+  it("shows nothing to someone who is not an admin", () => {
+    isAdmin = false;
+    const { container } = render(<AdminPanel />);
+    expect(container.textContent).toBe("");
   });
 
-  it("refuses amounts outside the limits of the desk without calling anything", () => {
-    openSellGoldao();
-    type(/You sell/, "10");
-    type(/You ask/, "0.26");
-    publish();
-    expect(screen.getByRole("alert").textContent).toContain(
-      "between 50 and 5,000 GOLDAO",
-    );
-    expect(create).not.toHaveBeenCalled();
+  it("shows the reason when the backend refuses the call", () => {
+    view = {
+      isLoading: false,
+      isError: true,
+      error: new Error("Not allowed."),
+    };
+    render(<AdminPanel />);
+    expect(screen.getByRole("alert").textContent).toBe("Not allowed.");
   });
 
-  it("says the offer is pending while its deposit is not confirmed", async () => {
-    create.mockResolvedValue({ ok: true, id: 13n, open: false });
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    publish();
-    await waitFor(() => expect(screen.getByText("Pending")).toBeTruthy());
-    expect(screen.queryByText("Offer #13 is live.")).toBeNull();
+  it("lists what needs review and the events", () => {
+    render(<AdminPanel />);
+    expect(screen.getByText("Needs review")).toBeTruthy();
+    expect(screen.getAllByText("#9").length).toBe(2);
+    expect(screen.getByText("accept_denied")).toBeTruthy();
   });
 
-  it("publishes with the chosen side, amounts and expiry", async () => {
-    create.mockResolvedValue({ ok: true, id: 12n, open: true });
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    fireEvent.click(screen.getByRole("button", { name: "30 days" }));
-    publish();
-    await waitFor(() =>
-      expect(screen.getByText("Offer #12 is live.")).toBeTruthy(),
-    );
-    expect(create.mock.calls[0][0]).toEqual({
-      side: "sellGoldao",
-      sellAmount: 100n * E8S,
-      askAmount: 26_000_000n,
-      expiresInSeconds: 30n * 86_400n,
+  it("pauses the desk only after a confirmation", async () => {
+    render(<AdminPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Pause the desk" }));
+    expect(actions.setPaused).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
+    await waitFor(() => expect(actions.setPaused).toHaveBeenCalledWith(true));
+  });
+
+  it("resolves an unanswered taker payment with the block that was typed", async () => {
+    blockOk = true;
+    render(<AdminPanel />);
+    fireEvent.change(screen.getByLabelText("Block of the taker payment"), {
+      target: { value: "4082" },
     });
-  });
-
-  it("expires in 1 year by default and offers no option without expiry", async () => {
-    create.mockResolvedValue({ ok: true, id: 3n, open: true });
-    openSellGoldao();
-    expect(
-      screen
-        .getByRole("button", { name: "1 year" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(screen.queryByRole("button", { name: "No expiry" })).toBeNull();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    publish();
-    await waitFor(() => expect(create).toHaveBeenCalled());
-    expect(create.mock.calls[0][0].expiresInSeconds).toBe(365n * 86_400n);
-  });
-
-  it("starts on Buy GOLDAO and switching sides clears the amounts", () => {
-    open();
-    expect(
-      screen
-        .getByRole("button", { name: "Buy GOLDAO" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(screen.getByLabelText(/You sell \(ICP\)/)).toBeTruthy();
-    type(/You sell/, "1");
-    fireEvent.click(screen.getByRole("button", { name: "Sell GOLDAO" }));
-    expect((screen.getByLabelText(/You sell/) as HTMLInputElement).value).toBe(
-      "",
+    const resolve = () =>
+      screen.getByRole("button", { name: "Resolve" }) as HTMLButtonElement;
+    // A block must pass the ledger check before it can be used.
+    expect(resolve().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Check block" }));
+    await waitFor(() => expect(resolve().disabled).toBe(false));
+    fireEvent.click(resolve());
+    expect(actions.resolve).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
+    await waitFor(() =>
+      expect(actions.resolve).toHaveBeenCalledWith(9n, 4082n),
     );
-    expect(screen.getByLabelText(/You sell \(GOLDAO\)/)).toBeTruthy();
   });
 
-  it("blocks the button when the wallet cannot cover the amount and both fees", () => {
-    balances = { GOLDAO: 100n * E8S, ICP: 0n };
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Not enough GOLDAO",
-    );
+  it("keeps Resolve disabled when the block does not match the offer", async () => {
+    blockOk = false;
+    render(<AdminPanel />);
+    fireEvent.change(screen.getByLabelText("Block of the taker payment"), {
+      target: { value: "4083" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Check block" }));
+    await waitFor(() => expect(screen.getByText("NO")).toBeTruthy());
     expect(
-      (
-        screen.getByRole("button", {
-          name: "Lock and publish",
-        }) as HTMLButtonElement
-      ).disabled,
+      (screen.getByRole("button", { name: "Resolve" }) as HTMLButtonElement)
+        .disabled,
     ).toBe(true);
+    expect(actions.resolve).not.toHaveBeenCalled();
   });
 
-  it("keeps the form open and shows the reason when the desk refuses", async () => {
-    create.mockResolvedValue({
-      ok: false,
-      code: "rejected",
-      message: "You have too many active offers.",
-    });
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    publish();
-    await waitFor(() =>
-      expect(screen.getByText("You have too many active offers.")).toBeTruthy(),
-    );
+  it("resolves with no block when the field is empty, and refuses a bad block", async () => {
+    render(<AdminPanel />);
+    const input = screen.getByLabelText("Block of the taker payment");
+    fireEvent.change(input, { target: { value: "12x" } });
     expect(
-      screen.getByRole("button", { name: "Lock and publish" }),
-    ).toBeTruthy();
+      (screen.getByRole("button", { name: "Resolve" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
+    await waitFor(() => expect(actions.resolve).toHaveBeenCalledWith(9n, null));
+  });
+
+  it("returns an open offer to its maker after confirming", async () => {
+    render(<AdminPanel />);
+    const input = screen.getByLabelText("Number of the offer to return");
+    const button = () =>
+      screen.getByRole("button", {
+        name: "Return to maker",
+      }) as HTMLButtonElement;
+    expect(button().disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "7a" } });
+    expect(button().disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "42" } });
+    fireEvent.click(button());
+    expect(actions.refund).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
+    await waitFor(() => expect(actions.refund).toHaveBeenCalledWith(42n));
+  });
+
+  it("sends a pending swap fee for the trade number typed", async () => {
+    render(<AdminPanel />);
+    fireEvent.change(
+      screen.getByLabelText("Number of the trade with a pending swap fee"),
+      { target: { value: "15" } },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send to treasury" }));
+    await waitFor(() => expect(actions.sendSwapFee).toHaveBeenCalledWith(15n));
+  });
+
+  it("shows the error of a failed admin call", async () => {
+    actions.verifyLedgers.mockRejectedValue(
+      new Error("A ledger does not match."),
+    );
+    render(<AdminPanel />);
+    fireEvent.click(screen.getByRole("button", { name: "Verify ledgers" }));
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toBe(
+        "A ledger does not match.",
+      ),
+    );
   });
 });
