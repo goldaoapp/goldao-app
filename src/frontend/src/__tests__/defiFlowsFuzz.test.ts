@@ -42,7 +42,7 @@ const config = (pause: string): DefiConfig =>
     goldaoMax: 5000n * E8S,
     goldaoMin: 50n * E8S,
     goldaoLedger: GOLDAO_LEDGER,
-    acceptCooldownNs: 0n,
+    now: BigInt(NOW) * NS,
     ledgersChecked: true,
     icpLedger: ICP_LEDGER,
     pause,
@@ -61,7 +61,6 @@ const openOffer = (side: Side, sell: bigint, ask: bigint): OfferView =>
     createdAt: BigInt(NOW) * NS,
     side,
     sellAmount: sell,
-    acceptAfter: 0n,
   }) as unknown as OfferView;
 
 describe("accept and create under random faults", () => {
@@ -95,7 +94,7 @@ describe("accept and create under random faults", () => {
         Math.floor(rand() * 2 * Number(need + 2n * FEE[payAsset])),
       );
       let allowance = pick(0.4) ? need + BigInt(Math.floor(rand() * 5)) : 0n;
-      const approves: Array<[string, bigint, number]> = [];
+      const approves: Array<[string, bigint, bigint]> = [];
       let finals = 0;
       let throwAt = pick(0.35) ? Math.floor(rand() * 9) : -1;
       let tick = 0;
@@ -147,7 +146,6 @@ describe("accept and create under random faults", () => {
               status: { __kind__: "Paid", Paid: null } as never,
             };
           },
-          now: () => NOW,
         },
         seen,
       );
@@ -157,7 +155,7 @@ describe("accept and create under random faults", () => {
       for (const [asset, amount, ttl] of approves) {
         expect(asset).toBe(payAsset);
         expect(amount).toBe(need);
-        expect(ttl).toBe(APPROVE_TTL_MS);
+        expect(ttl).toBe(BigInt(NOW) * NS + BigInt(APPROVE_TTL_MS) * NS);
       }
       // The desk is called at most once, and only with enough balance and authorization.
       expect(finals).toBeLessThanOrEqual(1);
@@ -186,7 +184,6 @@ describe("accept and create under random faults", () => {
           readAllowance: async () => 0n,
           approve: async () => {},
           accept: async () => ({ ok: false, err: "x" }),
-          now: () => NOW,
         },
         seen,
       );
