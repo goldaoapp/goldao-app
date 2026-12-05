@@ -16,8 +16,8 @@ const chain = (...expirationsMs: number[]) =>
   }) as never;
 
 describe("session length", () => {
-  it("players get 7 days and the admin 8 hours", () => {
-    expect(PLAYER_SESSION_MS).toBe(7 * 24 * 3600 * 1000);
+  it("players get 3 days and the admin 8 hours", () => {
+    expect(PLAYER_SESSION_MS).toBe(3 * 24 * 3600 * 1000);
     expect(ADMIN_SESSION_MS).toBe(8 * 3600 * 1000);
   });
 
@@ -31,7 +31,7 @@ describe("session length", () => {
     expect(sessionEndsAtMs(chain())).toBeNull();
   });
 
-  it("a 7-day sign-in is too long for the admin, an 8-hour one is not", () => {
+  it("a player sign-in is too long for the admin, an 8-hour one is not", () => {
     const now = 1_000_000_000;
     expect(sessionTooLongForAdmin(now + PLAYER_SESSION_MS, now)).toBe(true);
     expect(sessionTooLongForAdmin(now + ADMIN_SESSION_MS, now)).toBe(false);
