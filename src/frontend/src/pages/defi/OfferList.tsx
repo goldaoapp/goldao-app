@@ -2,7 +2,6 @@ import {
   type Asset,
   BOOK_PACK,
   afterTakerFees,
-  cooldownMinutes,
   deltaVsSwap,
   fmtAmount,
   fmtRate,
@@ -61,7 +60,6 @@ type Row = {
   asset: Asset;
   mine: boolean;
   tradable: boolean;
-  wait: number;
   crossed: boolean;
   share: number;
 };
@@ -130,7 +128,6 @@ export default function OfferList({
           asset: get.asset,
           mine: me !== null && o.maker.toText() === me,
           tradable: isTradable(o, nowMs),
-          wait: cooldownMinutes(o.acceptAfter, nowMs),
           crossed:
             crossed &&
             (isAsk
@@ -147,20 +144,8 @@ export default function OfferList({
   const bestAskRate = bestAskRows[0]?.rate ?? null;
   const bestBidRate = bidRows[0]?.rate ?? null;
 
-  const note = (r: Row): ReactNode => {
-    if (r.mine || r.tradable) return action ? action(r.o) : null;
-    if (r.wait > 0) {
-      return (
-        <Chip
-          tone="warn"
-          title={`A recent accept failed. The offer can be taken again in ${r.wait} minutes.`}
-        >
-          In {r.wait}m
-        </Chip>
-      );
-    }
-    return null;
-  };
+  const note = (r: Row): ReactNode =>
+    (r.mine || r.tradable) && action ? action(r.o) : null;
 
   const rowView = (r: Row, isAsk: boolean) => {
     const expiry = timeLeft(r.o.expiresAt, nowMs);
