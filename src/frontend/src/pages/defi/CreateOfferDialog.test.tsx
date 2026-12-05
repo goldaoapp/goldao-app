@@ -11,20 +11,35 @@ import CreateOfferDialog from "./CreateOfferDialog";
 const create = vi.fn();
 const E8S = 100_000_000n;
 const config = {
-  goldaoMin: 50n * E8S,
-  goldaoMax: 5000n * E8S,
-  icpMin: 10_000_000n,
-  icpMax: 10n * E8S,
+  goldaoMin: 1000n * E8S,
+  goldaoMax: 10n ** 20n,
+  icpMin: E8S,
+  icpMax: 10n ** 20n,
   minExpiryNs: 3_600n * 1_000_000_000n,
   maxExpiryNs: 365n * 86_400n * 1_000_000_000n,
 };
+/** Spot GOLDAO per ICP. */
+const SPOT = 400;
 let balances: Record<string, bigint> | undefined;
-vi.mock("./useDefiTrade", () => ({ useCreateOffer: () => create }));
 let watched: { __kind__: string } | undefined;
+/** ICPSwap gives this share of the spot value for the amount sold; below 1 is price impact. */
+let quoteShare: number | null;
+let spot: number | null;
+vi.mock("./useDefiTrade", () => ({ useCreateOffer: () => create }));
 vi.mock("./useDefi", () => ({
   useWatchedOffer: () => ({ data: watched }),
   useDefiConfig: () => ({ data: config }),
-  useSwapPrice: () => ({ data: 0.0026 }),
+  useSwapPrice: () => ({ data: spot }),
+  useSwapQuoteFor: (asset: string, amount: bigint | null) => {
+    if (amount === null || quoteShare === null) {
+      return { quote: null, loading: false };
+    }
+    const value =
+      asset === "ICP"
+        ? Number(amount) * SPOT * quoteShare
+        : (Number(amount) / SPOT) * quoteShare;
+    return { quote: BigInt(Math.floor(value)), loading: false };
+  },
 }));
 vi.mock("./useDefiWallet", () => ({
   useWalletBalances: () => ({ data: balances }),
@@ -32,150 +47,229 @@ vi.mock("./useDefiWallet", () => ({
 
 beforeEach(() => {
   create.mockReset();
-  balances = { GOLDAO: 2000n * E8S, ICP: 5n * E8S };
+  balances = { GOLDAO: 200_000n * E8S, ICP: 50n * E8S };
   watched = undefined;
+  quoteShare = 1;
+  spot = SPOT;
 });
 afterEach(cleanup);
 
 const open = () => render(<CreateOfferDialog open onClose={() => {}} />);
-// Most cases start from a GOLDAO sale, so they switch away from the default side first.
-const openSellGoldao = () => {
-  const view = open();
+const sellGoldao = () =>
   fireEvent.click(screen.getByRole("button", { name: "Sell GOLDAO" }));
-  return view;
-};
-const type = (label: RegExp, value: string) =>
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
-const publish = () =>
-  fireEvent.click(screen.getByRole("button", { name: "Lock and publish" }));
+const typeSell = (v: string) =>
+  fireEvent.change(screen.getByLabelText("You sell"), { target: { value: v } });
+const typeRate = (v: string) =>
+  fireEvent.change(screen.getByLabelText("Rate in GOLDAO per ICP"), {
+    target: { value: v },
+  });
+const publishButton = () =>
+  screen.getByRole("button", { name: "Lock and publish" }) as HTMLButtonElement;
+const settled = () =>
+  waitFor(() =>
+    expect(screen.queryByText("Comparing with ICPSwap…")).toBeNull(),
+  );
 
 describe("CreateOfferDialog", () => {
-  it("shows what gets locked, the fees and what comes back if cancelled", () => {
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    expect(screen.getByText("Locked in escrow")).toBeTruthy();
-    // 100 GOLDAO minus the 10 GOLDAO fee of the release.
-    expect(screen.getByText("90 GOLDAO")).toBeTruthy();
-    expect(screen.getByText("20 GOLDAO")).toBeTruthy();
-    expect(screen.getByText(/Your rate: 384.6/)).toBeTruthy();
-  });
-
-  it("refuses amounts outside the limits of the desk without calling anything", () => {
-    openSellGoldao();
-    type(/You sell/, "10");
-    type(/You ask/, "0.26");
-    publish();
-    expect(screen.getByRole("alert").textContent).toContain(
-      "between 50 and 5,000 GOLDAO",
-    );
-    expect(create).not.toHaveBeenCalled();
-  });
-
-  it("says the offer is pending while its deposit is not confirmed", async () => {
-    create.mockResolvedValue({ ok: true, id: 13n, open: false });
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    publish();
-    await waitFor(() => expect(screen.getByText("Pending")).toBeTruthy());
-    expect(screen.queryByText("Offer #13 is live.")).toBeNull();
-  });
-
-  it("shows the offer as live as soon as its deposit is confirmed", async () => {
-    create.mockResolvedValue({ ok: true, id: 13n, open: false });
-    const view = openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    publish();
-    await waitFor(() => expect(screen.getByText("Pending")).toBeTruthy());
-    watched = { __kind__: "Open" };
-    view.rerender(<CreateOfferDialog open onClose={() => {}} />);
-    expect(screen.getByText("Offer #13 is live.")).toBeTruthy();
-  });
-
-  it("publishes with the chosen side, amounts and expiry", async () => {
-    create.mockResolvedValue({ ok: true, id: 12n, open: true });
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    fireEvent.click(screen.getByRole("button", { name: "30 days" }));
-    publish();
-    await waitFor(() =>
-      expect(screen.getByText("Offer #12 is live.")).toBeTruthy(),
-    );
-    expect(create.mock.calls[0][0]).toEqual({
-      side: "sellGoldao",
-      sellAmount: 100n * E8S,
-      askAmount: 26_000_000n,
-      expiresInSeconds: 30n * 86_400n,
-    });
-  });
-
-  it("expires in 1 year by default and offers no option without expiry", async () => {
-    create.mockResolvedValue({ ok: true, id: 3n, open: true });
-    openSellGoldao();
-    expect(
-      screen
-        .getByRole("button", { name: "1 year" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
-    expect(screen.queryByRole("button", { name: "No expiry" })).toBeNull();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    publish();
-    await waitFor(() => expect(create).toHaveBeenCalled());
-    expect(create.mock.calls[0][0].expiresInSeconds).toBe(365n * 86_400n);
-  });
-
-  it("starts on Buy GOLDAO and switching sides clears the amounts", () => {
+  it("starts on Buy GOLDAO, with the price set by rate and an expiry of 1 year", () => {
     open();
     expect(
       screen
         .getByRole("button", { name: "Buy GOLDAO" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(screen.getByLabelText(/You sell \(ICP\)/)).toBeTruthy();
-    type(/You sell/, "1");
-    fireEvent.click(screen.getByRole("button", { name: "Sell GOLDAO" }));
-    expect((screen.getByLabelText(/You sell/) as HTMLInputElement).value).toBe(
+    expect(
+      screen
+        .getByRole("button", { name: "Set rate" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    const labels = ["1 year", "90 days", "30 days", "7 days"];
+    const buttons = labels.map((l) => screen.getByRole("button", { name: l }));
+    expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
+    // In this order, first to last.
+    for (let i = 1; i < buttons.length; i++) {
+      expect(
+        buttons[i - 1].compareDocumentPosition(buttons[i]) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+  });
+
+  it("works out the ask from the rate and shows what gets locked", async () => {
+    open();
+    typeSell("2");
+    typeRate("410");
+    expect(screen.getByText("You ask 820 GOLDAO")).toBeTruthy();
+    expect(screen.getByText("2 ICP")).toBeTruthy();
+    expect(screen.getByText("820 GOLDAO")).toBeTruthy();
+    await settled();
+    expect(screen.getByText("+2.5% vs swapping it")).toBeTruthy();
+  });
+
+  it("offers rate shortcuts in the direction that is better for the maker", () => {
+    open();
+    typeSell("2");
+    fireEvent.click(screen.getByRole("button", { name: "+10%" }));
+    expect(
+      (screen.getByLabelText("Rate in GOLDAO per ICP") as HTMLInputElement)
+        .value,
+    ).toBe("440");
+    sellGoldao();
+    typeSell("4000");
+    fireEvent.click(screen.getByRole("button", { name: "−20%" }));
+    expect(
+      (screen.getByLabelText("Rate in GOLDAO per ICP") as HTMLInputElement)
+        .value,
+    ).toBe("320");
+    expect(screen.getByText("You ask 12.5 ICP")).toBeTruthy();
+    for (const l of ["Market", "−2%", "−5%", "−10%", "−20%"]) {
+      expect(screen.getByRole("button", { name: l })).toBeTruthy();
+    }
+  });
+
+  it("keeps the price when switching between rate and amount", () => {
+    open();
+    typeSell("2");
+    typeRate("410");
+    fireEvent.click(screen.getByRole("button", { name: "Set amount" }));
+    expect(
+      (screen.getByLabelText("You ask (GOLDAO)") as HTMLInputElement).value,
+    ).toBe("820");
+    expect(screen.getByText("Rate 410 GOLDAO per ICP")).toBeTruthy();
+  });
+
+  it("publishes exactly the terms on screen", async () => {
+    create.mockResolvedValue({ ok: true, id: 12n, open: true });
+    open();
+    typeSell("3");
+    typeRate("410");
+    fireEvent.click(screen.getByRole("button", { name: "30 days" }));
+    await settled();
+    fireEvent.click(publishButton());
+    await waitFor(() =>
+      expect(screen.getByText("Offer #12 is live.")).toBeTruthy(),
+    );
+    expect(create.mock.calls[0][0]).toEqual({
+      side: "sellIcp",
+      sellAmount: 3n * E8S,
+      askAmount: 1230n * E8S,
+      expiresInSeconds: 30n * 86_400n,
+    });
+  });
+
+  it("asks for a tick when the price is more than 20% worse than swapping", async () => {
+    open();
+    typeSell("2");
+    typeRate("300");
+    await settled();
+    expect(screen.getByText(/25% worse for you than swapping it/)).toBeTruthy();
+    expect(publishButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(publishButton().disabled).toBe(false);
+  });
+
+  it("refuses a price more than 90% worse than swapping", async () => {
+    open();
+    typeSell("2");
+    typeRate("30");
+    await settled();
+    expect(
+      screen.getByText(/Offers more than 90% worse cannot be published/),
+    ).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(publishButton().disabled).toBe(true);
+  });
+
+  it("counts the price impact: a big sale near the market price is not called worse", async () => {
+    // ICPSwap would give only 60% of the spot value for this amount.
+    quoteShare = 0.6;
+    open();
+    sellGoldao();
+    typeSell("100000");
+    typeRate("410");
+    await settled();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByText(/^\+\d+\.\d% vs swapping it$/)).toBeTruthy();
+    expect(publishButton().disabled).toBe(false);
+  });
+
+  it("refuses a price more than 90% above the market, measured on the spot price", async () => {
+    quoteShare = 0.3;
+    open();
+    typeSell("2");
+    typeRate("800");
+    await settled();
+    expect(screen.getByText(/100% above the market/)).toBeTruthy();
+    expect(publishButton().disabled).toBe(true);
+  });
+
+  it("asks for a tick when there is no ICPSwap price", async () => {
+    quoteShare = null;
+    open();
+    typeSell("2");
+    typeRate("410");
+    await settled();
+    expect(screen.getByText(/no ICPSwap price/)).toBeTruthy();
+    expect(publishButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(publishButton().disabled).toBe(false);
+  });
+
+  it("switching sides clears the amounts", () => {
+    open();
+    typeSell("2");
+    sellGoldao();
+    expect((screen.getByLabelText("You sell") as HTMLInputElement).value).toBe(
       "",
     );
-    expect(screen.getByLabelText(/You sell \(GOLDAO\)/)).toBeTruthy();
   });
 
   it("blocks the button when the wallet cannot cover the amount and both fees", () => {
-    balances = { GOLDAO: 100n * E8S, ICP: 0n };
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    expect(screen.getByRole("alert").textContent).toContain(
-      "Not enough GOLDAO",
-    );
-    expect(
-      (
-        screen.getByRole("button", {
-          name: "Lock and publish",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    balances = { GOLDAO: 0n, ICP: 2n * E8S };
+    open();
+    typeSell("2");
+    typeRate("410");
+    expect(screen.getByRole("alert").textContent).toContain("Not enough ICP");
+    expect(publishButton().disabled).toBe(true);
+  });
+
+  it("refuses amounts below the limits of the desk without calling anything", async () => {
+    open();
+    typeSell("0.5");
+    typeRate("410");
+    await settled();
+    fireEvent.click(publishButton());
+    expect(screen.getByRole("alert").textContent).toContain("You can offer");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("says the offer is pending, then live once its deposit is confirmed", async () => {
+    create.mockResolvedValue({ ok: true, id: 13n, open: false });
+    const view = open();
+    typeSell("3");
+    typeRate("410");
+    await settled();
+    fireEvent.click(publishButton());
+    await waitFor(() => expect(screen.getByText("Pending")).toBeTruthy());
+    watched = { __kind__: "Open" };
+    view.rerender(<CreateOfferDialog open onClose={() => {}} />);
+    expect(screen.getByText("Offer #13 is live.")).toBeTruthy();
   });
 
   it("keeps the form open and shows the reason when the desk refuses", async () => {
     create.mockResolvedValue({
       ok: false,
       code: "rejected",
-      message: "You have too many active offers.",
+      message: "You have a payment in progress. Wait for it to finish.",
     });
-    openSellGoldao();
-    type(/You sell/, "100");
-    type(/You ask/, "0.26");
-    publish();
+    open();
+    typeSell("3");
+    typeRate("410");
+    await settled();
+    fireEvent.click(publishButton());
     await waitFor(() =>
-      expect(screen.getByText("You have too many active offers.")).toBeTruthy(),
+      expect(screen.getByText(/payment in progress/)).toBeTruthy(),
     );
-    expect(
-      screen.getByRole("button", { name: "Lock and publish" }),
-    ).toBeTruthy();
+    expect(publishButton()).toBeTruthy();
   });
 });
