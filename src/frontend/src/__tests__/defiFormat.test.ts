@@ -7,7 +7,6 @@ const SELL_ICP = "sellIcp" as Side;
 import {
   activityLabel,
   afterReleaseFee,
-  cooldownMinutes,
   deltaVsSwap,
   fmtAmount,
   fmtAmountExact,
@@ -43,7 +42,6 @@ function offer(over: Partial<OfferView> = {}): OfferView {
     createdAt: BigInt(NOW) * NS,
     side: SELL_GOLDAO,
     sellAmount: 100_000n * E8S,
-    acceptAfter: 0n,
     ...over,
   };
 }
@@ -112,20 +110,11 @@ describe("time", () => {
     expect(timeLeft(at((6 * 24 + 4) * 3_600_000), NOW)).toBe("6d 4h");
   });
 
-  it("counts the waiting minutes after a failed accept", () => {
-    expect(cooldownMinutes(0n, NOW)).toBe(0);
-    expect(cooldownMinutes(BigInt(NOW - 1) * NS, NOW)).toBe(0);
-    expect(cooldownMinutes(BigInt(NOW + 61_000) * NS, NOW)).toBe(2);
-  });
-
-  it("only open, live, non waiting offers can be taken", () => {
+  it("only open, live offers can be taken", () => {
     expect(isTradable(offer(), NOW)).toBe(true);
     expect(isTradable(offer({ expiresAt: BigInt(NOW - 1) * NS }), NOW)).toBe(
       false,
     );
-    expect(
-      isTradable(offer({ acceptAfter: BigInt(NOW + 5000) * NS }), NOW),
-    ).toBe(false);
     expect(
       isTradable(offer({ status: { __kind__: "Paid", Paid: null } }), NOW),
     ).toBe(false);
