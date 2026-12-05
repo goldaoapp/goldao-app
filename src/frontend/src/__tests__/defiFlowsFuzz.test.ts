@@ -133,7 +133,7 @@ describe("accept and create under random faults", () => {
             approves.push([asset, amount, ttl]);
             balance -= FEE[payAsset];
             allowance = amount;
-            // Sometimes the balance disappears right after authorizing.
+            // Sometimes the balance disappears right after authorizing; the desk refuses then.
             if (pick(0.1)) balance = 0n;
           },
           accept: async () => {
@@ -157,11 +157,11 @@ describe("accept and create under random faults", () => {
         expect(amount).toBe(need);
         expect(ttl).toBe(BigInt(NOW) * NS + BigInt(APPROVE_TTL_MS) * NS);
       }
-      // The desk is called at most once, and only with enough balance and authorization.
+      // The desk is called at most once, and only with an authorization of exactly the payment. The
+      // balance is checked again by the desk itself, on the ledger, before anything moves.
       expect(finals).toBeLessThanOrEqual(1);
-      for (const [b, a] of stateAtFinal) {
-        expect(b).toBeGreaterThanOrEqual(need);
-        expect(a).toBeGreaterThanOrEqual(need);
+      for (const [, a] of stateAtFinal) {
+        expect(a).toBe(need);
       }
       if (result.ok) {
         ok++;
