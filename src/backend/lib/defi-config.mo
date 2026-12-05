@@ -37,10 +37,6 @@ module {
   public let MAX_LOG : Nat = 500;
   public let PAGE_SIZE : Nat = 20;
 
-  // After an accept fails at the ledger, the offer cannot be accepted again for this long. Zero
-  // means no waiting. The mechanism stays in place so a penalty can be added later.
-  public let ACCEPT_COOLDOWN_NS : Int = 0;
-
   // Offer lifetime: from one hour to one year. Every offer expires.
   public let MIN_EXPIRY_NS : Int = 3_600_000_000_000;
   public let MAX_EXPIRY_NS : Int = 31_536_000_000_000_000;
