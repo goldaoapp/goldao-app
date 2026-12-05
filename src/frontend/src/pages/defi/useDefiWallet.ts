@@ -47,11 +47,7 @@ export function useWalletBalances() {
 }
 
 /** Addresses the wallet refuses to send to: the ledgers, the pool and this app's own canister. */
-export function useBlockedRecipients(): { list: string[]; ready: boolean } {
-  return { ready: true, list: BLOCKED };
-}
-
-const BLOCKED = [
+export const BLOCKED_RECIPIENTS: readonly string[] = [
   GOLDAO_LEDGER,
   GOLDAO_TEST_LEDGER,
   ICP_LEDGER,
@@ -64,7 +60,6 @@ export function useSendTokens() {
   const { principalId } = useAuth();
   const { identity } = useInternetIdentity();
   const queryClient = useQueryClient();
-  const blocked = useBlockedRecipients();
 
   return useCallback(
     async (input: {
@@ -73,12 +68,7 @@ export function useSendTokens() {
       amount: bigint;
     }): Promise<Pass | Failure> => {
       const signer = identity?.getPrincipal().toText();
-      if (
-        !principalId ||
-        !identity ||
-        signer !== principalId ||
-        !blocked.ready
-      ) {
+      if (!principalId || !identity || signer !== principalId) {
         return {
           ok: false,
           code: "session",
@@ -88,7 +78,7 @@ export function useSendTokens() {
       const result = await runSend(
         {
           me: principalId,
-          blocked: blocked.list,
+          blocked: BLOCKED_RECIPIENTS,
           readBalance: (a) => fetchWalletBalance(principalId, LEDGER_OF[a]),
           transfer: (a, to, amount) =>
             transferTokens(identity, LEDGER_OF[a], to, amount),
@@ -102,6 +92,6 @@ export function useSendTokens() {
       );
       return result;
     },
-    [principalId, identity, blocked.ready, blocked.list, queryClient],
+    [principalId, identity, queryClient],
   );
 }
