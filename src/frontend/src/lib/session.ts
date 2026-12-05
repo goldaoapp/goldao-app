@@ -1,7 +1,7 @@
 import type { Identity } from "@icp-sdk/core/agent";
 
 /** Sign-in length for players, and for the game admin. */
-export const PLAYER_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+export const PLAYER_SESSION_MS = 3 * 24 * 60 * 60 * 1000;
 export const ADMIN_SESSION_MS = 8 * 60 * 60 * 1000;
 /** Small tolerance over the admin session length. */
 const ADMIN_SESSION_MARGIN_MS = 10 * 60 * 1000;
