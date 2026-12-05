@@ -5,7 +5,9 @@ import {
   DEFI_CANISTER,
   type Failure,
   type Pass,
+  REFRESH_WAIT_MS,
   runSend,
+  withTimeout,
 } from "@/lib/defi-actions";
 import type { Asset } from "@/lib/defi-format";
 import {
@@ -93,7 +95,11 @@ export function useSendTokens() {
         },
         input,
       );
-      await queryClient.invalidateQueries({ queryKey: KEY });
+      await withTimeout(
+        queryClient.invalidateQueries({ queryKey: KEY }),
+        REFRESH_WAIT_MS,
+        undefined,
+      );
       return result;
     },
     [principalId, identity, blocked.ready, blocked.list, queryClient],
