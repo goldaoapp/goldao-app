@@ -1,6 +1,7 @@
 // Admin calls of the DeFi desk. The backend checks the caller on every one of them: showing the
 // panel only to admins is a convenience, not the protection.
 import { useAuth } from "@/context/AuthContext";
+import { REFRESH_WAIT_MS, withTimeout } from "@/lib/defi-actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 import type { AdminView__1, Backend } from "../../backend";
@@ -55,7 +56,7 @@ export function useAdminActions(): AdminActions {
       try {
         return await call(actor);
       } finally {
-        await refresh();
+        await withTimeout(refresh(), REFRESH_WAIT_MS, []);
       }
     },
     [actor, refresh],
