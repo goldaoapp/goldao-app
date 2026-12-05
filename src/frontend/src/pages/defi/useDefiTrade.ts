@@ -91,7 +91,11 @@ function useRefresh() {
 }
 
 /** An authorization that is about to end counts as missing, so a new one replaces it. */
-async function usableAllowance(me: string, asset: Asset): Promise<bigint> {
+async function usableAllowance(
+  me: string,
+  asset: Asset,
+  nowMs: number,
+): Promise<bigint> {
   const info = await fetchAllowanceInfo(
     me,
     DEFI_CANISTER,
@@ -100,7 +104,7 @@ async function usableAllowance(me: string, asset: Asset): Promise<bigint> {
   );
   if (
     info.expiresAtMs !== undefined &&
-    info.expiresAtMs < Date.now() + ALLOWANCE_MIN_LIFE_MS
+    info.expiresAtMs < nowMs + ALLOWANCE_MIN_LIFE_MS
   ) {
     return 0n;
   }
@@ -114,14 +118,14 @@ function ledgerDeps(s: NonNullable<ReturnType<typeof useSigner>>) {
     isProduction: isProductionCanister,
     readConfig: () => s.actor.defiConfig(),
     readBalance: (a: Asset) => fetchWalletBalance(s.me, LEDGER_OF[a]),
-    readAllowance: (a: Asset) => usableAllowance(s.me, a),
-    approve: (a: Asset, amount: bigint, ttlMs: number) =>
+    readAllowance: (a: Asset, nowMs: number) => usableAllowance(s.me, a, nowMs),
+    approve: (a: Asset, amount: bigint, expiresAtNs: bigint) =>
       approveDesk(
         s.identity,
         DEFI_CANISTER,
         DEFI_SPENDER_SUB,
         amount,
-        ttlMs,
+        expiresAtNs,
         LEDGER_OF[a],
       ),
   };
@@ -152,7 +156,6 @@ export function useAcceptOffer() {
               ? { ok: true, status: r.ok }
               : { ok: false, err: r.err };
           },
-          now: () => Date.now(),
           onStep,
         },
         seen,
