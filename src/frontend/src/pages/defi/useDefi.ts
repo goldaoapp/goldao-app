@@ -72,7 +72,8 @@ export function useOpenOffers(side: Side, count: number) {
     ),
     total: Number(results[0]?.data?.total ?? 0n),
     isLoading: results[0].isLoading,
-    isError: results.some((r) => r.isError),
+    // A failed refresh keeps the offers already shown; the error counts only when nothing was read yet.
+    isError: results[0].isError && results[0].data === undefined,
   };
 }
 
