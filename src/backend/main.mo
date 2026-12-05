@@ -77,4 +77,10 @@ actor {
         .build(),
     ];
   });
+
+  // Ingress messages with an oversized argument are refused before they are decoded. Every update
+  // method of this canister takes far less than 1 KB.
+  system func inspect({ arg : Blob }) : Bool {
+    arg.size() <= 1024;
+  };
 };
