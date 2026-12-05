@@ -367,8 +367,9 @@ function AdminOffer({
     (offer.status.__kind__ === "NeedsReview" &&
       String(offer.status.NeedsReview) === "ask");
   const blockValid = block === "" || /^\d{1,15}$/.test(block);
-  const blockChecked =
-    block === "" || (check !== null && check.block === block && check.ok);
+  // The desk checks the block on the ledger itself. A check here is a preview: a block it found
+  // wrong keeps Resolve off.
+  const blockRefused = check !== null && check.block === block && !check.ok;
   const runCheck = async () => {
     setChecking(true);
     try {
@@ -466,7 +467,7 @@ function AdminOffer({
             )}
             <Button
               size="sm"
-              disabled={busy || !blockValid || (needsBlock && !blockChecked)}
+              disabled={busy || !blockValid || (needsBlock && blockRefused)}
               onClick={() => setConfirming(true)}
               data-ocid="defi.admin.resolve"
             >
@@ -501,11 +502,6 @@ function AdminOffer({
             </li>
           ))}
         </ul>
-      )}
-      {needsBlock && block !== "" && !blockChecked && (
-        <p className={inkFaint}>
-          Check the block on the ledger before resolving with it.
-        </p>
       )}
       {confirming && (
         <ConfirmDialog
