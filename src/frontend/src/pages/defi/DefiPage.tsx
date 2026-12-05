@@ -8,11 +8,9 @@ import { cn } from "@/lib/utils";
 import {
   ArrowLeftRight,
   ChevronDown,
-  FlaskConical,
   Plus,
   ShieldCheck,
   TriangleAlert,
-  X,
 } from "lucide-react";
 import { useState } from "react";
 import { type OfferView, PauseReason, Side } from "../../backend";
@@ -44,9 +42,6 @@ const STEPS = [
   },
 ];
 
-/** Shows the test phase notice. Set to false when the desk is open to everyone. */
-const TEST_PHASE = true;
-
 /** DeFi desk: trade GOLDAO and ICP directly with other holders. Route /defi. */
 export default function DefiPage() {
   const {
@@ -66,7 +61,6 @@ export default function DefiPage() {
   const { data: mine } = useMyOffers(isAuthenticated);
   const [accepting, setAccepting] = useState<OfferView | null>(null);
   const [creating, setCreating] = useState(false);
-  const [testNoticeOpen, setTestNoticeOpen] = useState(true);
 
   // Own offers waiting on a transfer, or past their expiry, are pushed forward while the page is open.
   useAutoAdvance(mine);
@@ -126,27 +120,6 @@ export default function DefiPage() {
         />
       </div>
 
-      {TEST_PHASE && testNoticeOpen && (
-        <output className="fixed inset-x-4 top-[4.25rem] z-30 flex gap-2.5 rounded-lg border border-[rgba(245,158,11,0.35)] bg-card p-3 text-[13px] text-[color:var(--term-ink-mid)] shadow-lg md:inset-x-auto md:top-auto md:right-6 md:bottom-6 md:w-[360px]">
-          <FlaskConical
-            className="mt-0.5 size-4 shrink-0 text-[color:var(--term-warn)]"
-            aria-hidden="true"
-          />
-          <span className="flex-1">
-            Test phase: the desk is live with real GOLDAO and ICP, but still
-            being tested. Use small amounts until this notice is gone.
-          </span>
-          <button
-            type="button"
-            onClick={() => setTestNoticeOpen(false)}
-            aria-label="Close notice"
-            className="-mr-1 -mt-1 flex size-6 shrink-0 items-center justify-center rounded text-[color:var(--term-ink-faint)] transition-colors hover:text-[color:var(--term-ink)]"
-          >
-            <X className="size-4" aria-hidden="true" />
-          </button>
-        </output>
-      )}
-
       {notice && (
         <output className="flex gap-2.5 rounded-lg border border-[rgba(245,158,11,0.25)] bg-[var(--term-warn-bg)] p-3 text-[13px] text-[color:var(--term-ink-mid)]">
           <TriangleAlert
@@ -183,11 +156,12 @@ export default function DefiPage() {
           <Button
             onClick={startCreate}
             disabled={closed}
-            className="hidden md:inline-flex"
+            aria-label="Create offer"
+            className="shrink-0"
             data-ocid="defi.create.open"
           >
-            <Plus className="mr-1.5 size-4" aria-hidden="true" />
-            Create offer
+            <Plus className="size-4 sm:mr-1.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Create offer</span>
           </Button>
         </div>
 
@@ -257,16 +231,6 @@ export default function DefiPage() {
           </TabsContent>
         )}
       </Tabs>
-
-      <Button
-        onClick={startCreate}
-        disabled={closed}
-        className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-30 rounded-full shadow-lg md:hidden"
-        data-ocid="defi.create.open.mobile"
-      >
-        <Plus className="mr-1.5 size-4" aria-hidden="true" />
-        Create offer
-      </Button>
 
       <AcceptDialog offer={accepting} onClose={() => setAccepting(null)} />
       <CreateOfferDialog open={creating} onClose={() => setCreating(false)} />
