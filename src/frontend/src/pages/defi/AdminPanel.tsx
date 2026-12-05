@@ -25,7 +25,8 @@ export default function AdminPanel() {
   const view = useAdminView(isAdmin);
   if (!isAdmin) return null;
   if (view.isLoading) return <Note>Loading the admin view…</Note>;
-  if (view.isError || !view.data) {
+  // A failed refresh keeps the panel, with what was typed in it, on the last view read.
+  if (!view.data) {
     return (
       <Note warn>
         {view.error instanceof Error
