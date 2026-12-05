@@ -30,7 +30,7 @@ describe("assertKnownLedger", () => {
         "aaaaa-aa",
         new Uint8Array(32),
         1n,
-        1000,
+        1000n,
         GOLDAO_TEST_LEDGER,
       ),
     ).rejects.toThrow(/Unknown ledger/);
