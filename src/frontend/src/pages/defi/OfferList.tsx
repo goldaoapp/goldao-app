@@ -8,9 +8,9 @@ import {
   fmtRate,
   goldaoIcp,
   isTradable,
+  netRateOf,
   priceAtOrBelow,
   rateOf,
-  spreadPercent,
   takerLegs,
   takerReceives,
   timeLeft,
@@ -50,7 +50,10 @@ const BID_TINT = "var(--term-green-bg)";
 
 type Row = {
   o: OfferView;
+  /** What the taker really gets or pays per ICP, all fees counted. */
   rate: number;
+  /** The price of the offer before fees. */
+  gross: number;
   goldao: bigint;
   icp: bigint;
   delta: number | null;
@@ -91,44 +94,58 @@ export default function OfferList({
     0n,
   );
 
+  // Each side is ordered by what the taker really gets: the most GOLDAO per ICP first for offers
+  // that sell GOLDAO, the fewest GOLDAO per ICP first for offers that buy it.
   const rows = (
     list: OfferView[],
     quotes: Array<bigint | null>,
     isAsk: boolean,
   ): Row[] =>
-    list.map((o, i) => {
-      const { get, pay } = takerLegs(o);
-      const { goldao, icp } = goldaoIcp(o);
-      return {
+    list
+      .map((o, i) => ({ o, quote: quotes[i] ?? null }))
+      .map(({ o, quote }) => ({
         o,
-        rate: rateOf(o),
-        goldao,
-        icp,
-        delta: deltaVsSwap(
-          afterTakerFees(
-            takerReceives(get.amount, SEND_FEE[get.asset], swapFeeBps),
-            pay.amount,
-            SEND_FEE[pay.asset],
+        quote,
+        net: netRateOf(o, SEND_FEE, swapFeeBps),
+      }))
+      .sort((a, b) => (isAsk ? b.net - a.net : a.net - b.net))
+      .map(({ o, quote, net }) => {
+        const { get, pay } = takerLegs(o);
+        const { goldao, icp } = goldaoIcp(o);
+        return {
+          o,
+          rate: net,
+          gross: rateOf(o),
+          goldao,
+          icp,
+          delta: deltaVsSwap(
+            afterTakerFees(
+              takerReceives(get.amount, SEND_FEE[get.asset], swapFeeBps),
+              pay.amount,
+              SEND_FEE[pay.asset],
+            ),
+            quote,
           ),
-          quotes[i],
-        ),
-        swapOut: quotes[i] ?? null,
-        asset: get.asset,
-        mine: me !== null && o.maker.toText() === me,
-        tradable: isTradable(o, nowMs),
-        wait: cooldownMinutes(o.acceptAfter, nowMs),
-        crossed:
-          crossed &&
-          (isAsk
-            ? bestBid !== null && priceAtOrBelow(o, bestBid)
-            : bestAsk !== null && priceAtOrBelow(bestAsk, o)),
-        share: biggest > 0n ? Number((goldao * 100n) / biggest) : 0,
-      };
-    });
+          swapOut: quote,
+          asset: get.asset,
+          mine: me !== null && o.maker.toText() === me,
+          tradable: isTradable(o, nowMs),
+          wait: cooldownMinutes(o.acceptAfter, nowMs),
+          crossed:
+            crossed &&
+            (isAsk
+              ? bestBid !== null && priceAtOrBelow(o, bestBid)
+              : bestAsk !== null && priceAtOrBelow(bestAsk, o)),
+          share: biggest > 0n ? Number((goldao * 100n) / biggest) : 0,
+        };
+      });
 
   // The asks are listed from the worst to the best, so the best one touches the middle.
-  const askRows = rows(asks, askQuotes, true).reverse();
+  const bestAskRows = rows(asks, askQuotes, true);
+  const askRows = [...bestAskRows].reverse();
   const bidRows = rows(bids, bidQuotes, false);
+  const bestAskRate = bestAskRows[0]?.rate ?? null;
+  const bestBidRate = bidRows[0]?.rate ?? null;
 
   const note = (r: Row): ReactNode => {
     if (r.mine || r.tradable) return action ? action(r.o) : null;
@@ -169,6 +186,7 @@ export default function OfferList({
             className={
               isAsk ? "text-destructive" : "text-[color:var(--term-green)]"
             }
+            title={`Offer price ${fmtRate(r.gross)} before fees`}
           >
             {fmtRate(r.rate)}
           </span>
@@ -202,7 +220,9 @@ export default function OfferList({
   };
 
   const spread =
-    bestAsk && bestBid && !crossed ? spreadPercent(bestAsk, bestBid) : null;
+    bestAskRate && bestBidRate && !crossed
+      ? (bestBidRate / bestAskRate - 1) * 100
+      : null;
 
   return (
     <div className="overflow-x-auto">
@@ -249,7 +269,7 @@ export default function OfferList({
               <div className="flex items-center justify-between gap-3">
                 <Best
                   label="You get per ICP"
-                  rate={bestAsk ? rateOf(bestAsk) : null}
+                  rate={bestAskRate}
                   tone="text-destructive"
                 />
                 <div className="text-center">
@@ -273,7 +293,7 @@ export default function OfferList({
                 </div>
                 <Best
                   label="You pay per ICP"
-                  rate={bestBid ? rateOf(bestBid) : null}
+                  rate={bestBidRate}
                   tone="text-[color:var(--term-green)]"
                   right
                 />
