@@ -545,7 +545,8 @@ async function approveOn(
         ledgerId,
         spenderSubaccount,
       );
-      if (allowance >= amount) return;
+      // An approve sets the authorization to exactly the amount. Any other value means it did not land.
+      if (allowance === amount) return;
     }
     throw e;
   }
