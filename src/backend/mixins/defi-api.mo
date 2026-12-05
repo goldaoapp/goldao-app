@@ -175,6 +175,34 @@ mixin (
     };
   };
 
+  // Null when the maker has the balance and a valid authorization for the deposit and its fee.
+  func dMakerCanFund<system>(maker : Principal, side : Types.Side, sellAmount : Nat) : async* ?Text {
+    let asset = Defi.sellAsset(side);
+    let need = sellAmount + Defi.feeOf(asset);
+    let spender = { owner = dMe<system>(); subaccount = ?Defi.spenderSub() };
+    switch (await* DefiLedger.balanceAndAllowance(Defi.ledgerIdOf(asset), Icrc.account(maker), spender)) {
+      case null ?"The ledger did not answer. Try again.";
+      case (?(balance, a)) {
+        if (balance < need) return ?"Not enough balance.";
+        let expired = switch (a.expires_at) { case (?t) t.toNat() <= Time.now().toNat() + Cfg.ALLOWANCE_MARGIN_NS; case null false };
+        if (a.allowance < need or expired) return ?"The authorization is missing, too small or expired.";
+        null;
+      };
+    };
+  };
+
+  // A payment of this person to a maker that has no confirmed result yet.
+  func dPaymentPending(p : Principal) : Bool {
+    for (o in defiState.offers.values()) {
+      switch (o.status) {
+        case (#Locked(d)) { if (d.taker == p) return true };
+        case (#NeedsReview(r)) { if (r.leg == #ask and r.taker == ?p) return true };
+        case (_) {};
+      };
+    };
+    false;
+  };
+
   // Whether the taker can pay the ask and its fee, and whether the ledger of the payout still charges
   // the fee the desk was built for. Balance and authorization are asked at the same time. The fee is
   // read only for a taker who can pay, so refused accepts cost no more than before. A fee change at
@@ -217,8 +245,11 @@ mixin (
         dLog(id, taker, "paid", "The taker paid the maker.");
         null;
       };
+      // The ledger checks for a duplicate before balance and authorization, so a refusal of the same
+      // transfer proves the payment was never made: the offer opens again, on a retry too.
       case (#refused(msg)) {
-        if (first) { dReopen(o, taker, msg); ?msg } else { dEvent(id, #warning, "ask_retry", msg); null };
+        dReopen(o, taker, msg);
+        if (first) ?msg else null;
       };
       case (#badFee) {
         dBadFee(id, "ask");
@@ -323,6 +354,11 @@ mixin (
     let now = Time.now();
     switch (Defi.expiryError(expiresInSeconds * 1_000_000_000)) { case (?e) return #err(e); case null {} };
     let lifetime : Int = expiresInSeconds * 1_000_000_000;
+    if (dPaymentPending(caller)) return #err(Defi.PENDING_TEXT);
+    // The maker must be able to fund the escrow before the offer takes a place on the desk.
+    switch (await* dMakerCanFund<system>(caller, side, sellAmount)) { case (?e) return #err(e); case null {} };
+    switch (dClosedReason<system>()) { case (?r) return #err(r); case null {} };
+    if (dPaymentPending(caller)) return #err(Defi.PENDING_TEXT);
     Defi.prune(defiState);
     await* dReclaim(caller);
     switch (Defi.capsError(defiState, caller)) { case (?e) return #err(e); case null {} };
@@ -355,6 +391,7 @@ mixin (
     let o = switch (defiState.offers.get(id)) { case (?o) o; case null return #err("Offer not found.") };
     let now = Time.now();
     switch (Defi.acceptError(o, caller, expectedSide, expectedSell, expectedAsk, now)) { case (?e) return #err(e); case null {} };
+    if (dPaymentPending(caller)) return #err(Defi.PENDING_TEXT);
     // The taker must be able to pay before the offer is touched. A taker without balance or
     // authorization is refused here and neither locks nor delays the offer. No lock is held
     // during these checks, so the maker can cancel at any time. A fee change at the payout ledger
@@ -376,6 +413,7 @@ mixin (
     // Everything may have changed during the checks.
     let now2 = Time.now();
     switch (Defi.acceptError(o, caller, expectedSide, expectedSell, expectedAsk, now2)) { case (?e) return #err(e); case null {} };
+    if (dPaymentPending(caller)) return #err(Defi.PENDING_TEXT);
     if (not dTryLock(id)) return #err("This offer is busy. Try again.");
     o.status := #Locked({ taker = caller; at = now2; stamp = Defi.stampOf(now2) });
     let failure = try {
@@ -414,11 +452,13 @@ mixin (
       case (_) false;
     };
     if (not pending) return #err("Nothing to advance.");
-    // A deposit or a payment in progress can only be retried by its own payer or an admin, so a new
-    // authorization of that person is never spent by someone else.
+    // A deposit in progress can only be retried by its maker or an admin, so a new authorization of
+    // the maker is never spent by someone else. A payment in progress can also be pushed by the maker,
+    // so the taker cannot choose when it is retried. While it is pending the taker cannot start
+    // another operation on the desk, so no other authorization of the taker can be spent by it.
     switch (o.status) {
       case (#Creating(_)) { if (caller != o.maker and not dIsAdmin(caller)) return #err("Only the maker can push this offer.") };
-      case (#Locked(d)) { if (caller != d.taker and not dIsAdmin(caller)) return #err("Only the taker can push this offer.") };
+      case (#Locked(d)) { if (caller != d.taker and caller != o.maker and not dIsAdmin(caller)) return #err("Only the maker or the taker can push this offer.") };
       case (_) {};
     };
     if (not dTryLock(id)) return #err("This offer is busy. Try again.");
@@ -615,8 +655,11 @@ mixin (
               if (o.status != before) return #err("The offer changed. Try again.");
               switch (leg) {
                 case (#deposit) {
-                  // A deposit is all or nothing, so anything below the amount means no deposit.
-                  if (bal >= o.sellAmount) o.status := #Open else defiState.offers.remove(id);
+                  // A deposit is all or nothing, so anything below the amount means no deposit. The offer
+                  // is only removed once no old call can still reach the ledger.
+                  if (bal >= o.sellAmount) o.status := #Open
+                  else if (Defi.stampOf(now) < r.stamp + Cfg.REOPEN_AFTER_NS) return #err("Too early to remove this offer.")
+                  else defiState.offers.remove(id);
                 };
                 case (#payout) {
                   switch (r.taker, r.askBlock) {
