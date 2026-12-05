@@ -2,6 +2,7 @@ import { PageHeader } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/context/AuthContext";
+import { sessionTooLongForAdmin } from "@/lib/session";
 import { inkMid, panel } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import {
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { type OfferView, PauseReason, Side } from "../../backend";
+import { AdminSessionLock } from "../game/AdminSessionLock";
 import AcceptDialog from "./AcceptDialog";
 import AdminPanel from "./AdminPanel";
 import CancelButton from "./CancelButton";
@@ -47,7 +49,18 @@ const TEST_PHASE = true;
 
 /** DeFi desk: trade GOLDAO and ICP directly with other holders. Route /defi. */
 export default function DefiPage() {
-  const { principalId, isAuthenticated, isAdmin, login } = useAuth();
+  const {
+    principalId,
+    isAuthenticated,
+    isAdmin,
+    isLoading,
+    login,
+    renewShort,
+    sessionEndsAt,
+  } = useAuth();
+  // The admin works with a short sign-in only, as in the game (see lib/session.ts).
+  const sessionTooLong =
+    isAdmin && sessionTooLongForAdmin(sessionEndsAt, Date.now());
   const { data: config } = useDefiConfig();
   const { data: isProduction } = useIsProduction();
   const { data: mine } = useMyOffers(isAuthenticated);
@@ -236,7 +249,11 @@ export default function DefiPage() {
 
         {isAdmin && (
           <TabsContent value="admin">
-            <AdminPanel />
+            {sessionTooLong ? (
+              <AdminSessionLock onRenew={renewShort} busy={isLoading} />
+            ) : (
+              <AdminPanel />
+            )}
           </TabsContent>
         )}
       </Tabs>
