@@ -253,7 +253,6 @@ module {
       case (_) return ?"This offer is not open.";
     };
     if (isExpired(o, now)) return ?"This offer has expired.";
-    if (now < o.acceptAfter) return ?"This offer cannot be accepted for a few minutes. Try again later.";
     if (o.maker == taker) return ?"You cannot accept your own offer.";
     // An offer must stay worth more than two ledger fees, or the release could leave nothing.
     if (o.sellAmount < 2 * feeOf(sellAsset(o.side))) return ?"This offer is too small for the current ledger fee.";
@@ -313,7 +312,6 @@ module {
       createdAt = o.createdAt;
       expiresAt = o.expiresAt;
       taker = takerOf(o.status);
-      acceptAfter = o.acceptAfter;
       status = statusView(o.status);
     };
   };
