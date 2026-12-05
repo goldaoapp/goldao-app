@@ -461,10 +461,6 @@ function Published({
             : `Offer #${id.toString()} is waiting for the deposit to be confirmed. It goes live by itself; you can follow it in My offers.`}
         </span>
       </p>
-      <p className={cn("text-xs", inkMid)}>
-        You can cancel it any time from My offers. When it sells, the payment
-        goes straight to your wallet.
-      </p>
       <Button onClick={onClose}>Close</Button>
     </div>
   );
