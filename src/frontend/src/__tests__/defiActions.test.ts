@@ -19,6 +19,7 @@ import {
 import {
   GOLDAO_LEDGER,
   ICP_LEDGER,
+  TransferRejected,
   TransferUnknown,
 } from "../lib/goldao-ledger";
 
@@ -191,19 +192,27 @@ describe("runAccept", () => {
     }
   });
 
-  it("does not trust a config that points at other ledgers, fees or spender", async () => {
-    const bad = [
-      config({ goldaoLedger: "aaaaa-aa" }),
-      config({ icpLedger: "aaaaa-aa" }),
-      config({ icpFee: 1n }),
-      config({ goldaoFee: 1n }),
-      config({ spenderSubaccount: new Uint8Array(32) }),
-    ];
-    for (const c of bad) {
+  it("stops before authorizing when the desk charges other fees than this app counts with", async () => {
+    for (const c of [config({ icpFee: 1n }), config({ goldaoFee: 1n })]) {
       const { d, calls } = deps({ readConfig: async () => c });
       expect(await runAccept(d, seen)).toMatchObject({ code: "config" });
       expect(calls).toEqual([]);
     }
+  });
+
+  it("authorizes the ledger and the desk account of this app, whatever the desk reports", async () => {
+    const { d, calls } = deps({
+      readConfig: async () =>
+        config({
+          goldaoLedger: "aaaaa-aa",
+          icpLedger: "aaaaa-aa",
+          spenderSubaccount: new Uint8Array(32),
+          productionCanister: "aaaaa-aa",
+        }),
+    });
+    // The flow only passes the asset; the hook maps it to the fixed ledger and the fixed desk.
+    expect(await runAccept(d, seen)).toMatchObject({ ok: true });
+    expect(calls).toEqual(["approve", "accept"]);
   });
 
   it("leaves the final offer checks to the desk after authorizing", async () => {
@@ -278,7 +287,6 @@ describe("runSend", () => {
     const d: SendDeps = {
       me: ME,
       blocked: ["epksw-wiaaa-aaaad-agwna-cai"],
-      readBalance: async () => 100n * E8S,
       transfer: async (...a) => {
         sent.push(a);
       },
@@ -286,7 +294,7 @@ describe("runSend", () => {
     };
     return { d, sent };
   };
-  it("sends after checking the address and the balance again", async () => {
+  it("sends after checking the address", async () => {
     const { d, sent } = base();
     expect(
       await runSend(d, { asset: "ICP", to: USER2, amount: 5n * E8S }),
@@ -309,15 +317,22 @@ describe("runSend", () => {
       expect(sent).toEqual([]);
     }
   });
-  it("refuses when the balance cannot cover amount and fee", async () => {
-    const { d, sent } = base({ readBalance: async () => 5n * E8S });
+  it("leaves the balance to the ledger and reports its refusal", async () => {
+    const { d } = base({
+      transfer: async () => {
+        throw new TransferRejected("Not enough funds in your wallet.");
+      },
+    });
     expect(
       await runSend(d, { asset: "ICP", to: USER2, amount: 5n * E8S }),
-    ).toMatchObject({ code: "funds" });
-    expect(sent).toEqual([]);
-    const ok = base({ readBalance: async () => 5n * E8S + 10_000n });
+    ).toMatchObject({
+      ok: false,
+      code: "error",
+      message: "Not enough funds in your wallet.",
+    });
+    // A refused transfer does not lock the wallet.
     expect(
-      await runSend(ok.d, { asset: "ICP", to: USER2, amount: 5n * E8S }),
+      await runSend(base().d, { asset: "ICP", to: USER2, amount: 5n * E8S }),
     ).toEqual({ ok: true });
   });
   it("sends only once when called twice at the same time", async () => {
@@ -423,7 +438,6 @@ describe("guards across operations", () => {
       {
         me: ME,
         blocked: [],
-        readBalance: async () => 100n * E8S,
         transfer: async () => {},
       },
       { asset: "ICP", to: USER2, amount: E8S },
@@ -440,7 +454,6 @@ describe("guards across operations", () => {
     const d: SendDeps = {
       me: ME,
       blocked: [],
-      readBalance: async () => 100n * E8S,
       transfer: async () => {
         sent.push(1);
         throw new TransferUnknown("not confirmed");
@@ -568,11 +581,11 @@ describe("runCreate", () => {
     expect(calls).toEqual([]);
   });
 
-  it("refuses when the desk is not the production one or settings differ", async () => {
+  it("refuses in preview mode or when the fees differ", async () => {
     const a = createDeps({ isProduction: async () => false });
     expect(await runCreate(a.d, terms)).toMatchObject({ code: "preview" });
     const b = createDeps({
-      readConfig: async () => config({ productionCanister: "other" }),
+      readConfig: async () => config({ goldaoFee: 1n }),
     });
     expect(await runCreate(b.d, terms)).toMatchObject({ code: "config" });
     expect([...a.calls, ...b.calls]).toEqual([]);
