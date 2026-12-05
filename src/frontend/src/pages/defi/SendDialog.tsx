@@ -7,7 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { type Asset, fmtAmount } from "@/lib/defi-format";
+import { type Asset, fmtAmount, fmtAmountExact } from "@/lib/defi-format";
 import {
   SEND_FEE,
   checkRecipient,
@@ -231,6 +231,7 @@ export default function SendDialog({
                   <TokenAmount
                     asset={stage.data.asset}
                     amount={stage.data.amount}
+                    exact
                   />
                 </dd>
               </div>
@@ -248,9 +249,8 @@ export default function SendDialog({
                   Total taken from your wallet
                 </dt>
                 <dd className="font-mono text-xs">
-                  {fmtAmount(
+                  {fmtAmountExact(
                     stage.data.amount + SEND_FEE[stage.data.asset],
-                    stage.data.asset,
                   )}{" "}
                   {stage.data.asset}
                 </dd>
