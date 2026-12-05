@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { Check, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Chip, TokenAmount } from "./DefiBits";
-import { useBlockedRecipients, useSendTokens } from "./useDefiWallet";
+import { BLOCKED_RECIPIENTS, useSendTokens } from "./useDefiWallet";
 
 type Reviewed = { asset: Asset; to: string; amount: bigint };
 type Stage =
@@ -53,18 +53,13 @@ export default function SendDialog({
   const [error, setError] = useState("");
   const [stage, setStage] = useState<Stage>({ kind: "form" });
   const [understood, setUnderstood] = useState(false);
-  const blocked = useBlockedRecipients();
   const send = useSendTokens();
 
   const fee = SEND_FEE[asset];
   const max = maxSendable(balances[asset], asset);
 
   const review = () => {
-    const recipient = checkRecipient(to, me, blocked.list);
-    if (!blocked.ready) {
-      setError("Still loading. Try again in a moment.");
-      return;
-    }
+    const recipient = checkRecipient(to, me, BLOCKED_RECIPIENTS);
     if (!recipient.ok) {
       setError(recipient.reason);
       return;
@@ -209,9 +204,7 @@ export default function SendDialog({
                 {error}
               </p>
             )}
-            <Button onClick={review} disabled={!blocked.ready}>
-              Review
-            </Button>
+            <Button onClick={review}>Review</Button>
           </div>
         )}
 
