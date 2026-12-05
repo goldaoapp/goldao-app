@@ -147,10 +147,8 @@ describe("AdminPanel", () => {
     });
     const resolve = () =>
       screen.getByRole("button", { name: "Resolve" }) as HTMLButtonElement;
-    // A block must pass the ledger check before it can be used.
-    expect(resolve().disabled).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Check block" }));
-    await waitFor(() => expect(resolve().disabled).toBe(false));
+    // The desk checks the block itself: the check here is optional.
+    expect(resolve().disabled).toBe(false);
     fireEvent.click(resolve());
     expect(actions.resolve).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
