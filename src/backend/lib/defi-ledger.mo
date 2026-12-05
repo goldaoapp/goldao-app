@@ -24,8 +24,15 @@ module {
     try { ?(await ledgerAt(ledgerId).icrc1_balance_of(account)) } catch (_) { null };
   };
 
-  public func allowanceOf(ledgerId : Text, owner : Icrc.Account, spender : Icrc.Account) : async* ?Icrc.Allowance {
-    try { ?(await ledgerAt(ledgerId).icrc2_allowance({ account = owner; spender })) } catch (_) { null };
+  // The balance of an account and its authorization for a spender, asked at the same time. Null when
+  // either of them did not answer.
+  public func balanceAndAllowance(ledgerId : Text, owner : Icrc.Account, spender : Icrc.Account) : async* ?(Nat, Icrc.Allowance) {
+    try {
+      let ledger = ledgerAt(ledgerId);
+      let balance = ledger.icrc1_balance_of(owner);
+      let allowance = ledger.icrc2_allowance({ account = owner; spender });
+      ?(await balance, await allowance);
+    } catch (_) { null };
   };
 
   public func symbolOf(ledgerId : Text) : async* ?Text {
