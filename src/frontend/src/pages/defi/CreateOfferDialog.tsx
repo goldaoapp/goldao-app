@@ -76,7 +76,7 @@ const STEP_LABELS = [
 type Stage =
   | { kind: "form" }
   | { kind: "working"; step: number }
-  | { kind: "done"; id: bigint }
+  | { kind: "done"; id: bigint; open: boolean }
   | { kind: "failed"; message: string; unknown: boolean };
 
 /** Publish an offer: one panel with the terms and exactly what gets locked, one button. */
@@ -159,7 +159,7 @@ function Body({ onClose }: { onClose: () => void }) {
     );
     setStage(
       result.ok
-        ? { kind: "done", id: result.id }
+        ? { kind: "done", id: result.id, open: result.open }
         : {
             kind: "failed",
             message: result.message,
@@ -194,10 +194,18 @@ function Body({ onClose }: { onClose: () => void }) {
       {stage.kind === "done" ? (
         <div className="flex flex-col gap-4">
           <p className="flex items-center gap-2 text-sm">
-            <Chip tone="good">
-              <Check className="size-3" aria-hidden="true" /> Open
-            </Chip>
-            <span>Offer #{stage.id.toString()} is live.</span>
+            {stage.open ? (
+              <Chip tone="good">
+                <Check className="size-3" aria-hidden="true" /> Open
+              </Chip>
+            ) : (
+              <Chip tone="warn">Pending</Chip>
+            )}
+            <span>
+              {stage.open
+                ? `Offer #${stage.id.toString()} is live.`
+                : `Offer #${stage.id.toString()} is waiting for the deposit to be confirmed. It goes live by itself; you can follow it in My offers.`}
+            </span>
           </p>
           <p className={cn("text-xs", inkMid)}>
             You can cancel it any time from My offers. When it sells, the
@@ -337,7 +345,7 @@ function Body({ onClose }: { onClose: () => void }) {
                   Locked in escrow
                 </dt>
                 <dd className="font-mono">
-                  <TokenAmount asset={sellAsset} amount={sell} />
+                  <TokenAmount asset={sellAsset} amount={sell} exact />
                 </dd>
               </div>
               <div className="flex items-center justify-between gap-3">
