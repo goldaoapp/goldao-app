@@ -15,6 +15,7 @@ import {
   fmtBps,
   fmtRate,
   rateOf,
+  statusInfo,
   swapFeeOf,
   takerLegs,
   takerReceives,
@@ -22,39 +23,38 @@ import {
 import { SEND_FEE } from "@/lib/defi-wallet";
 import { inkFaint, inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
-import { Check } from "lucide-react";
+import { Check, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { OfferView, StatusView } from "../../backend";
 import { Chip, DeltaChip, TokenAmount } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
-import { useDefiConfig, useSwapQuoteState } from "./useDefi";
+import { useDefiConfig, useSwapQuoteState, useWatchedOffer } from "./useDefi";
 import { useAcceptOffer } from "./useDefiTrade";
 import { useWalletBalances } from "./useDefiWallet";
 
+// The second check is shown as part of the authorization: to the person it is one step.
 const STEPS: Record<AcceptStep, number> = {
   check: 0,
   approve: 1,
-  recheck: 2,
-  accept: 3,
+  recheck: 1,
+  accept: 2,
 };
 const STEP_LABELS = [
   "Checking the offer",
   "Authorizing the payment",
-  "Checking again",
   "Paying",
 ] as const;
 
 /** How long the accept button waits for the ICPSwap price before going on without it. */
 const QUOTE_WAIT_MS = 5_000;
 
-/** The payment went through when the desk is already releasing the escrow or has finished. */
-const isSettled = (s: StatusView) =>
-  s.__kind__ === "Paid" || s.__kind__ === "Completed";
+/** How long the result panel follows the trade before pointing to My offers. */
+const WATCH_MS = 60_000;
 
 type Stage =
   | { kind: "review" }
   | { kind: "working"; step: number }
-  | { kind: "done"; settled: boolean }
+  | { kind: "done"; status: StatusView }
   | { kind: "failed"; message: string; unknown: boolean };
 
 /** Accept an offer: one panel with what you pay and get, one button, a progress bar. */
@@ -104,8 +104,11 @@ function Body({
   const net = takerReceives(get.amount, getFee, feeBps ?? 0n);
   const delta = deltaVsSwap(afterTakerFees(net, pay.amount, payFee), swapOut);
   const have = balances?.[pay.asset];
-  const short = have !== undefined && have < pay.amount + payFee;
   const busy = stage.kind === "working";
+  // Only while the person reviews the offer: during and after a payment the balance already moved.
+  const reviewing =
+    stage.kind === "review" || (stage.kind === "failed" && !stage.unknown);
+  const short = reviewing && have !== undefined && have < pay.amount + payFee;
   // Compared with swapping the same payment on ICPSwap: a note from 5% worse, and an explicit
   // confirmation from 20% worse or when there is no price to compare with.
   const market = marketCheck(delta, swapOut, quoteLoading);
@@ -126,7 +129,7 @@ function Body({
     );
     setStage(
       result.ok
-        ? { kind: "done", settled: isSettled(result.status) }
+        ? { kind: "done", status: result.status }
         : {
             kind: "failed",
             message: result.message,
@@ -272,7 +275,11 @@ function Body({
                   onClick={() => void confirm()}
                   data-ocid="defi.accept.confirm"
                 >
-                  {busy ? "Working…" : "Confirm and pay"}
+                  {busy
+                    ? "Working…"
+                    : quoteLoading
+                      ? "Comparing with ICPSwap…"
+                      : "Confirm and pay"}
                 </Button>
               </>
             )}
@@ -281,28 +288,97 @@ function Body({
       )}
 
       {stage.kind === "done" && (
-        <div className="flex flex-col gap-4">
-          <p className="flex items-center gap-2 text-sm">
-            <Chip tone={stage.settled ? "good" : "warn"}>
-              <Check className="size-3" aria-hidden="true" />{" "}
-              {stage.settled ? "Paid" : "Pending"}
-            </Chip>
-            <span>
-              {stage.settled
-                ? "Your payment was sent."
-                : "The payment is not confirmed yet."}
-            </span>
-          </p>
-          <p className={cn("text-xs", inkMid)}>
-            {stage.settled
-              ? `The ${get.asset} is released to your wallet within seconds. If it takes longer it is retried automatically.`
-              : "The desk keeps retrying until the ledger answers. Nothing is lost or paid twice."}{" "}
-            You can follow it in My offers.
-          </p>
-          <Button onClick={onClose}>Close</Button>
-        </div>
+        <Result
+          id={seen.id}
+          first={stage.status}
+          received={`${fmtAmount(net, get.asset)} ${get.asset}`}
+          asset={get.asset}
+          onClose={onClose}
+        />
       )}
     </DialogContent>
+  );
+}
+
+/** The end of a trade, followed live until the escrow reaches the wallet of the person. */
+function Result({
+  id,
+  first,
+  received,
+  asset,
+  onClose,
+}: {
+  id: bigint;
+  first: StatusView;
+  received: string;
+  asset: string;
+  onClose: () => void;
+}) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setSlow(true), WATCH_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const kind0 = first.__kind__;
+  const firstFinal = kind0 === "Completed" || kind0 === "NeedsReview";
+  const { data: live } = useWatchedOffer(id, !firstFinal && !slow);
+  const status = live ?? first;
+  const kind = status.__kind__;
+  const finished = kind === "Completed" || kind === "NeedsReview";
+  const waiting = !finished && !slow;
+
+  const view =
+    kind === "Completed"
+      ? {
+          tone: "good" as const,
+          chip: "Received",
+          text: `You received ${received}.`,
+          note: "It is in your wallet.",
+        }
+      : kind === "Paid"
+        ? {
+            tone: "warn" as const,
+            chip: "Releasing",
+            text: "Your payment was sent.",
+            note: `The ${asset} is on its way to your wallet.`,
+          }
+        : kind === "NeedsReview"
+          ? {
+              tone: "warn" as const,
+              chip: "Under review",
+              text: "The payment is not confirmed yet.",
+              note: statusInfo(status).help,
+            }
+          : {
+              tone: "warn" as const,
+              chip: "Pending",
+              text: "The payment is not confirmed yet.",
+              note: "The desk keeps retrying until the ledger answers. Nothing is lost or paid twice.",
+            };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="flex items-center gap-2 text-sm" aria-live="polite">
+        <Chip tone={view.tone}>
+          {waiting ? (
+            <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+          ) : (
+            kind === "Completed" && (
+              <Check className="size-3" aria-hidden="true" />
+            )
+          )}{" "}
+          {view.chip}
+        </Chip>
+        <span>{view.text}</span>
+      </p>
+      <p className={cn("text-xs", inkMid)}>
+        {view.note}
+        {slow && !finished
+          ? " It is taking longer than usual and is retried automatically. You can follow it in My offers."
+          : ""}
+      </p>
+      <Button onClick={onClose}>Close</Button>
+    </div>
   );
 }
 
