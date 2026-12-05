@@ -70,7 +70,7 @@ export default function MyOffers({
           >
             Loading…
           </p>
-        ) : isError ? (
+        ) : isError && !data ? (
           <p className="px-5 py-8 text-center font-mono text-xs text-[color:var(--term-warn)]">
             Could not load your offers. They refresh automatically.
           </p>
