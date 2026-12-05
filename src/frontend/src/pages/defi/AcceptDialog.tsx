@@ -45,7 +45,7 @@ const STEP_LABELS = [
 ] as const;
 
 /** How long the accept button waits for the ICPSwap price before going on without it. */
-const QUOTE_WAIT_MS = 8_000;
+const QUOTE_WAIT_MS = 5_000;
 
 /** The payment went through when the desk is already releasing the escrow or has finished. */
 const isSettled = (s: StatusView) =>
@@ -92,8 +92,9 @@ function Body({
     return () => clearTimeout(t);
   }, []);
   const quoteLoading = quoteFetching && !quoteWaitOver;
-  const [understood, setUnderstood] = useState(false);
-  const { data: config } = useDefiConfig();
+  // The warning the person accepted. A new warning, for example a price arriving late, needs a new tick.
+  const [acceptedNote, setAcceptedNote] = useState<string | null>(null);
+  const { data: config, isError: configError } = useDefiConfig();
   const feeBps = config?.swapFeeBps;
 
   const { get, pay } = takerLegs(seen);
@@ -108,6 +109,7 @@ function Body({
   // Compared with swapping the same payment on ICPSwap: a note from 5% worse, and an explicit
   // confirmation from 20% worse or when there is no price to compare with.
   const market = marketCheck(delta, swapOut, quoteLoading);
+  const understood = acceptedNote === market.note;
 
   const confirm = async () => {
     if (feeBps === undefined) return;
@@ -168,7 +170,9 @@ function Body({
             <Row label="Swap fee">
               <span className="font-mono text-xs">
                 {feeBps === undefined
-                  ? "Loading"
+                  ? configError
+                    ? "Not available, retrying"
+                    : "Loading"
                   : feeBps === 0n
                     ? "Waived"
                     : swapFee === 0n
@@ -227,7 +231,9 @@ function Body({
                 className="mt-0.5"
                 checked={understood}
                 disabled={busy}
-                onChange={(e) => setUnderstood(e.target.checked)}
+                onChange={(e) =>
+                  setAcceptedNote(e.target.checked ? market.note : null)
+                }
                 data-ocid="defi.accept.understood"
               />
               I understand and still want to take this offer.
