@@ -213,8 +213,9 @@ export async function runAccept(
       deps.readBalance(pay.asset),
       deps.readAllowance(pay.asset),
     ]);
-    // Authorizing costs one more fee, unless the authorization already covers the payment.
-    const approveFee = allowance >= need ? 0n : fee;
+    // An authorization of exactly this payment is reused. Any other one, smaller or larger, is
+    // replaced by one of the exact amount, so nothing more than the payment stays authorized.
+    const approveFee = allowance === need ? 0n : fee;
     if (balance < need + approveFee) {
       return fail(
         "funds",
@@ -222,7 +223,7 @@ export async function runAccept(
       );
     }
 
-    if (allowance < need) {
+    if (allowance !== need) {
       deps.onStep?.("approve");
       await deps.approve(pay.asset, need, APPROVE_TTL_MS);
     }
@@ -392,7 +393,8 @@ export async function runCreate(
       deps.readBalance(sell.asset),
       deps.readAllowance(sell.asset),
     ]);
-    const approveFee = allowance >= need ? 0n : fee;
+    // Same rule as for a payment: only an authorization of exactly this amount is reused.
+    const approveFee = allowance === need ? 0n : fee;
     if (balance < need + approveFee) {
       return fail(
         "funds",
@@ -400,7 +402,7 @@ export async function runCreate(
       );
     }
 
-    if (allowance < need) {
+    if (allowance !== need) {
       deps.onStep?.("approve");
       await deps.approve(sell.asset, need, APPROVE_TTL_MS);
     }
