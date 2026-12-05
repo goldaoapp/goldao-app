@@ -192,13 +192,6 @@ function Body({
                   {fmtAmount(payFee * 2n, pay.asset)} {pay.asset}
                 </span>
               </Row>
-              <p className={cn("text-[11px] leading-snug", inkFaint)}>
-                One fee for the payment and one to authorize it, which is
-                skipped if you already have an authorization. The fee of{" "}
-                {get.asset} for releasing the escrow and the swap fee are
-                already taken off what you receive. The swap fee is only charged
-                when the trade completes.
-              </p>
               <Row label="Taken from your wallet, at most">
                 <span className="font-mono text-xs">
                   {fmtAmountExact(pay.amount + payFee * 2n)} {pay.asset}{" "}
@@ -250,11 +243,6 @@ function Body({
               {stage.message}
             </p>
           )}
-
-          <p className={cn("text-xs", inkMid)}>
-            The offer is checked again just before you pay. If anything changed,
-            nothing is paid.
-          </p>
 
           <div className="flex justify-end gap-2">
             {stage.kind === "failed" && stage.unknown ? (
