@@ -11,10 +11,7 @@ import SendDialog from "./SendDialog";
 
 const send = vi.fn();
 vi.mock("./useDefiWallet", () => ({
-  useBlockedRecipients: () => ({
-    list: ["epksw-wiaaa-aaaad-agwna-cai"],
-    ready: true,
-  }),
+  BLOCKED_RECIPIENTS: ["epksw-wiaaa-aaaad-agwna-cai"],
   useSendTokens: () => send,
 }));
 
