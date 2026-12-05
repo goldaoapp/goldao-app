@@ -177,7 +177,8 @@ export default function SendDialog({
                 </label>
                 <button
                   type="button"
-                  className="font-mono text-[11px] text-[color:var(--term-gold)] hover:underline"
+                  disabled={max <= 0n}
+                  className="font-mono text-[11px] text-[color:var(--term-gold)] hover:underline disabled:opacity-40"
                   onClick={() => {
                     setAmountText(fmtExact(max));
                     setError("");
