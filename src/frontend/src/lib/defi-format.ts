@@ -298,7 +298,11 @@ export function needsAdvance(
     if (o.status.__kind__ === "Creating" && o.maker.toText() !== me) {
       return false;
     }
-    if (o.status.__kind__ === "Locked" && o.taker?.toText() !== me) {
+    if (
+      o.status.__kind__ === "Locked" &&
+      o.taker?.toText() !== me &&
+      o.maker.toText() !== me
+    ) {
       return false;
     }
   }
@@ -380,4 +384,114 @@ export function fmtDateNs(ns: bigint): string {
     dateStyle: "medium",
     timeStyle: "short",
   });
+}
+
+// Price of a new offer. Rates are GOLDAO per ICP, kept as e8s bigints so no precision is lost.
+
+const SELLS_ICP = "sellIcp" as Side;
+
+/** What the maker asks for `sell` at `rateE8` GOLDAO per ICP. Rounded down. */
+export function askFromRate(side: Side, sell: bigint, rateE8: bigint): bigint {
+  if (rateE8 <= 0n) return 0n;
+  return side === SELLS_ICP ? (sell * rateE8) / E8S : (sell * E8S) / rateE8;
+}
+
+/** GOLDAO per ICP of a sell amount and an ask, in e8s. Zero when either is zero. */
+export function rateE8Of(side: Side, sell: bigint, ask: bigint): bigint {
+  if (sell <= 0n || ask <= 0n) return 0n;
+  return side === SELLS_ICP ? (ask * E8S) / sell : (sell * E8S) / ask;
+}
+
+/**
+ * A market rate moved by `percent` in the direction that is better for the maker: more GOLDAO per ICP
+ * when the maker sells ICP, fewer when the maker sells GOLDAO.
+ */
+export function rateInFavor(
+  side: Side,
+  market: number,
+  percent: number,
+): number {
+  const f = side === SELLS_ICP ? 1 + percent / 100 : 1 - percent / 100;
+  return market * f;
+}
+
+/** Text for a rate input: at most 4 decimals, no grouping. */
+export const rateText = (r: number): string =>
+  r > 0 ? String(Math.round(r * 10_000) / 10_000) : "";
+
+/** Above this, the maker must tick a box: the price is this much worse than swapping on ICPSwap. */
+export const CREATE_CONFIRM_PCT = 20;
+/** Beyond this, in either direction, an offer cannot be published. */
+export const CREATE_BLOCK_PCT = 90;
+
+export type CreatePrice = {
+  /** Percent the ask differs from swapping the same amount on ICPSwap; positive is better for the maker. */
+  vsSwap: number | null;
+  note: string;
+  confirm: boolean;
+  blocked: boolean;
+};
+
+/**
+ * Checks the price of a new offer. Against ICPSwap's quote for the exact amount sold (price impact
+ * included) for a price worse for the maker, and against the spot rate for a price far above the
+ * market, so a large sale on a thin pool is not blocked for asking the normal market price.
+ * Only a guard for the person: the desk does not depend on it.
+ */
+export function createPriceCheck(input: {
+  side: Side;
+  sell: bigint;
+  ask: bigint;
+  /** What ICPSwap gives for `sell`, or null when there is no quote. */
+  swapOut: bigint | null;
+  loading: boolean;
+  /** Spot GOLDAO per ICP, or null when unknown. */
+  spot: number | null;
+}): CreatePrice {
+  const { side, sell, ask, swapOut, loading, spot } = input;
+  const none = { vsSwap: null, note: "", confirm: false, blocked: false };
+  if (sell <= 0n || ask <= 0n) return none;
+  if (spot !== null && spot > 0) {
+    const spotOut =
+      side === SELLS_ICP
+        ? (Number(sell) / 1e8) * spot
+        : Number(sell) / 1e8 / spot;
+    const above = (Number(ask) / 1e8 / spotOut - 1) * 100;
+    if (above > CREATE_BLOCK_PCT) {
+      return {
+        vsSwap: null,
+        note: `This price is ${Math.round(above)}% above the market. Offers more than ${CREATE_BLOCK_PCT}% away from the market cannot be published.`,
+        confirm: false,
+        blocked: true,
+      };
+    }
+  }
+  if (loading) return none;
+  const vsSwap = deltaVsSwap(ask, swapOut);
+  if (vsSwap === null) {
+    return {
+      vsSwap: null,
+      note: "There is no ICPSwap price to compare this offer with right now.",
+      confirm: true,
+      blocked: false,
+    };
+  }
+  const worse = -vsSwap;
+  if (worse > CREATE_BLOCK_PCT) {
+    return {
+      vsSwap,
+      note: `This price is ${Math.round(worse)}% worse for you than swapping it on ICPSwap. Offers more than ${CREATE_BLOCK_PCT}% worse cannot be published.`,
+      confirm: false,
+      blocked: true,
+    };
+  }
+  if (worse > CREATE_CONFIRM_PCT) {
+    return {
+      vsSwap,
+      note: `This price is ${Math.round(worse)}% worse for you than swapping it on ICPSwap.`,
+      confirm: true,
+      blocked: false,
+    };
+  }
+  return { vsSwap, note: "", confirm: false, blocked: false };
 }
