@@ -16,12 +16,14 @@ let balances: Record<string, bigint> | undefined;
 let feeBps: bigint | undefined;
 let quote: bigint | null = 93_500n * 100_000_000n;
 let quoteLoading = false;
+let configError = false;
 vi.mock("./useDefiTrade", () => ({ useAcceptOffer: () => accept }));
 vi.mock("./useDefi", () => ({
   useSwapQuotes: () => [quote],
   useSwapQuoteState: () => ({ quote, loading: quoteLoading }),
   useDefiConfig: () => ({
     data: feeBps === undefined ? undefined : { swapFeeBps: feeBps },
+    isError: configError,
   }),
 }));
 vi.mock("./useDefiWallet", () => ({
@@ -47,6 +49,7 @@ beforeEach(() => {
   feeBps = 30n;
   quote = 93_500n * 100_000_000n;
   quoteLoading = false;
+  configError = false;
 });
 afterEach(cleanup);
 
@@ -88,6 +91,38 @@ describe("AcceptDialog", () => {
     expect(button().disabled).toBe(false);
   });
 
+  it("needs a new tick when a price arrives after the missing price was accepted", () => {
+    quote = null;
+    const view = open();
+    const button = () =>
+      screen.getByRole("button", {
+        name: "Confirm and pay",
+      }) as HTMLButtonElement;
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(button().disabled).toBe(false);
+    quote = 135_000n * 100_000_000n;
+    view.rerender(<AcceptDialog offer={offer} onClose={() => {}} />);
+    expect(screen.getByText(/less than swapping the same amount/)).toBeTruthy();
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(
+      false,
+    );
+    expect(button().disabled).toBe(true);
+  });
+
+  it("says when the desk settings cannot be read instead of loading forever", () => {
+    feeBps = undefined;
+    configError = true;
+    open();
+    expect(screen.getByText("Not available, retrying")).toBeTruthy();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Confirm and pay",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+  });
+
   it("asks for an explicit confirmation when there is no market price", () => {
     quote = null;
     open();
@@ -102,7 +137,11 @@ describe("AcceptDialog", () => {
       quote = null;
       open();
       await act(async () => {
-        vi.advanceTimersByTime(8_100);
+        vi.advanceTimersByTime(4_900);
+      });
+      expect(screen.queryByText(/no ICPSwap price/)).toBeNull();
+      await act(async () => {
+        vi.advanceTimersByTime(200);
       });
       expect(screen.getByText(/no ICPSwap price/)).toBeTruthy();
       expect(screen.getByRole("checkbox")).toBeTruthy();
