@@ -32,7 +32,7 @@ module {
     createdAt : Int;
     expiresAt : Int;
     var status : Status;
-    // The offer cannot be accepted before this time. Set after a failed accept.
+    // No longer used. Kept so the stable state stays compatible.
     var acceptAfter : Int;
   };
 
@@ -98,7 +98,6 @@ module {
     createdAt : Int;
     expiresAt : Int;
     taker : ?Principal;
-    acceptAfter : Int;
     status : StatusView;
   };
 
@@ -125,7 +124,6 @@ module {
     minExpiryNs : Int;
     maxExpiryNs : Int;
     maxActivePerPrincipal : Nat;
-    acceptCooldownNs : Int;
     spenderSubaccount : Blob;
     pause : PauseReason;
     ledgersChecked : Bool;
@@ -133,6 +131,8 @@ module {
     enforceCanister : Bool;
     swapFeeBps : Nat;
     treasury : Text;
+    // Time of the canister when this was read. The frontend uses it instead of the device clock.
+    now : Int;
   };
 
   public type AdminView = {
