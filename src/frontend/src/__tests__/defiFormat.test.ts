@@ -10,6 +10,7 @@ import {
   cooldownMinutes,
   deltaVsSwap,
   fmtAmount,
+  fmtAmountExact,
   fmtBps,
   fmtMore,
   fmtRate,
@@ -18,6 +19,7 @@ import {
   isTradable,
   isUnbounded,
   needsAdvance,
+  netRateOf,
   rateOf,
   statusInfo,
   swapDirection,
@@ -244,5 +246,30 @@ describe("swap fee", () => {
     expect(fmtBps(25n)).toBe("0.25%");
     expect(fmtBps(100n)).toBe("1%");
     expect(fmtBps(0n)).toBe("0%");
+  });
+});
+
+describe("exact amounts and net rates", () => {
+  it("keeps every decimal of an amount that leaves the wallet", () => {
+    expect(fmtAmountExact(100_000_999_999n)).toBe("1,000.00999999");
+    expect(fmtAmountExact(1000n * E8S)).toBe("1,000");
+    expect(fmtAmountExact(1n)).toBe("0.00000001");
+  });
+  it("counts every fee in the rate the taker really gets or pays", () => {
+    const fees = { GOLDAO: 1_000_000_000n, ICP: 10_000n };
+    // Buying 1,000 GOLDAO for 2.5 ICP: 990 GOLDAO arrive for 2.5002 ICP spent.
+    const buy = {
+      side: "sellGoldao",
+      sellAmount: 1000n * E8S,
+      askAmount: 250_000_000n,
+    } as never;
+    expect(netRateOf(buy, fees, 30n)).toBeCloseTo(990 / 2.5002, 6);
+    // Selling 1,000 GOLDAO for 2.5 ICP: 1,020 GOLDAO spent for 2.4924 ICP received.
+    const sell = {
+      side: "sellIcp",
+      sellAmount: 250_000_000n,
+      askAmount: 1000n * E8S,
+    } as never;
+    expect(netRateOf(sell, fees, 30n)).toBeCloseTo(1020 / 2.4924, 6);
   });
 });
