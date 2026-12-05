@@ -165,7 +165,9 @@ export function useCreateOffer() {
     async (
       input: CreateInput,
       onStep?: (s: CreateStep) => void,
-    ): Promise<({ ok: true; id: bigint } | Failure) & object> => {
+    ): Promise<
+      ({ ok: true; id: bigint; open: boolean } | Failure) & object
+    > => {
       if (!signer) return SESSION_FAILURE;
       const result = await runCreate(
         {
@@ -186,7 +188,15 @@ export function useCreateOffer() {
         input,
       );
       await refresh();
-      return result;
+      if (!result.ok) return result;
+      // The desk answers once the deposit call returns; without a confirmed deposit the offer is
+      // still being created. Unknown counts as not open yet.
+      let open = false;
+      try {
+        const mine = await signer.actor.defiMyOffers();
+        open = mine.find((o) => o.id === result.id)?.status.__kind__ === "Open";
+      } catch {}
+      return { ...result, open };
     },
     [signer, refresh],
   );
