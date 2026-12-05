@@ -149,6 +149,8 @@ module {
     null;
   };
 
+  public let PENDING_TEXT = "You have a payment in progress. Wait for it to finish.";
+
   public func capsError(st : DefiState, maker : Principal) : ?Text {
     if (activeCount(st) >= Cfg.MAX_ACTIVE_OFFERS) return ?"The desk is full. Try again later.";
     if (activeCountOf(st, maker) >= Cfg.MAX_ACTIVE_PER_PRINCIPAL) return ?"You have too many active offers.";
