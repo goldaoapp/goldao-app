@@ -62,7 +62,6 @@ const offer = (over: Partial<OfferView> = {}): OfferView =>
     createdAt: 0n,
     side: "sellGoldao",
     sellAmount: 1000n * E8S,
-    acceptAfter: 0n,
     ...over,
   }) as unknown as OfferView;
 
