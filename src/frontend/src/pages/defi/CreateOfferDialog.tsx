@@ -60,11 +60,9 @@ function rangeText(config: DefiConfig, asset: Asset): string {
     : `${fmtAmount(min, asset)} - ${fmtAmount(max, asset)} ${asset}`;
 }
 
-// The second check is shown as part of the authorization: to the person it is one step.
 const STEPS: Record<CreateStep, number> = {
   check: 0,
   approve: 1,
-  recheck: 1,
   create: 2,
 };
 const STEP_LABELS = [
