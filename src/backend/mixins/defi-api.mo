@@ -80,18 +80,8 @@ mixin (
     };
   };
 
-  func dClassifyFrom(r : ?Icrc.TransferFromResult) : DAnswer {
-    switch (r) {
-      case null #noAnswer;
-      case (?#Ok(b)) #done(b);
-      case (?#Err(#Duplicate(d))) #done(d.duplicate_of);
-      case (?#Err(#TooOld)) #tooOld;
-      case (?#Err(#BadFee(_))) #badFee;
-      case (?#Err(e)) #refused(dErrorText(e));
-    };
-  };
-
-  func dClassifyTransfer(r : ?Icrc.TransferResult) : DAnswer {
+  // Transfer and transfer_from answer with the same variants for every case handled here.
+  func dClassify(r : ?Icrc.TransferFromResult) : DAnswer {
     switch (r) {
       case null #noAnswer;
       case (?#Ok(b)) #done(b);
@@ -134,7 +124,7 @@ mixin (
       dReview(o, #deposit, null, null, stamp);
       return null;
     };
-    let answer = dClassifyFrom(await* DefiLedger.transferFrom(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.depositArgs(o, dMe<system>(), stamp)));
+    let answer = dClassify(await* DefiLedger.transferFrom(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.depositArgs(o, dMe<system>(), stamp)));
     switch (o.status) {
       case (#Creating(d)) { if (d.stamp != stamp) { dLate(id, answer, "deposit"); return null } };
       case (_) { dLate(id, answer, "deposit"); return null };
@@ -157,10 +147,9 @@ mixin (
     };
   };
 
-  // A first accept that failed: the offer is open again, but it cannot be accepted for a while.
+  // A first accept that failed: the offer is open again.
   func dReopen(o : Types.Offer, taker : Principal, reason : Text) {
     o.status := #Open;
-    o.acceptAfter := Time.now() + Cfg.ACCEPT_COOLDOWN_NS;
     dEvent(o.id, #warning, "accept_failed", reason);
   };
 
@@ -186,32 +175,27 @@ mixin (
     };
   };
 
-  // Null when the taker has enough balance and a valid authorization for the ask and its fee.
-  func dTakerCanPay<system>(o : Types.Offer, taker : Principal) : async* ?Text {
-    let asset = Defi.askAsset(o.side);
-    let ledgerId = Defi.ledgerIdOf(asset);
-    let need = o.askAmount + Defi.feeOf(asset);
-    let me = dMe<system>();
-    let balance = await* DefiLedger.balanceOf(ledgerId, Icrc.account(taker));
-    let allowance = await* DefiLedger.allowanceOf(ledgerId, Icrc.account(taker), { owner = me; subaccount = ?Defi.spenderSub() });
-    switch (balance, allowance) {
-      case (?b, ?a) {
-        if (b < need) return ?"Not enough balance.";
+  // Whether the taker can pay the ask and its fee, and whether the ledger of the payout still charges
+  // the fee the desk was built for. Balance and authorization are asked at the same time. The fee is
+  // read only for a taker who can pay, so refused accepts cost no more than before. A fee change at
+  // the ledger of the ask is refused by that ledger before anything moves, so only the payout ledger
+  // is read.
+  func dAcceptReads<system>(o : Types.Offer, taker : Principal) : async* { #ok; #refused : Text; #feeChanged; #noAnswer } {
+    let ask = Defi.askAsset(o.side);
+    let sell = Defi.sellAsset(o.side);
+    let need = o.askAmount + Defi.feeOf(ask);
+    let spender = { owner = dMe<system>(); subaccount = ?Defi.spenderSub() };
+    switch (await* DefiLedger.balanceAndAllowance(Defi.ledgerIdOf(ask), Icrc.account(taker), spender)) {
+      case null return #noAnswer;
+      case (?(balance, a)) {
+        if (balance < need) return #refused("Not enough balance.");
         let expired = switch (a.expires_at) { case (?t) t.toNat() <= Time.now().toNat() + Cfg.ALLOWANCE_MARGIN_NS; case null false };
-        if (a.allowance < need or expired) return ?"The authorization is missing, too small or expired.";
-        null;
+        if (a.allowance < need or expired) return #refused("The authorization is missing, too small or expired.");
       };
-      case (_) ?"The ledger did not answer. Try again.";
     };
-  };
-
-  // Whether both ledgers still charge the fees the desk was built for.
-  func dFeesMatch() : async* { #same; #changed; #noAnswer } {
-    let g = await* DefiLedger.feeOf(Cfg.GOLDAO_LEDGER);
-    let i = await* DefiLedger.feeOf(Cfg.ICP_LEDGER);
-    switch (g, i) {
-      case (?gf, ?icf) { if (gf == Cfg.GOLDAO_FEE and icf == Cfg.ICP_FEE) #same else #changed };
-      case (_) #noAnswer;
+    switch (await* DefiLedger.feeOf(Defi.ledgerIdOf(sell))) {
+      case null #noAnswer;
+      case (?fee) { if (fee == Defi.feeOf(sell)) #ok else #feeChanged };
     };
   };
 
@@ -222,7 +206,7 @@ mixin (
       dReview(o, #ask, ?taker, null, stamp);
       return null;
     };
-    let answer = dClassifyFrom(await* DefiLedger.transferFrom(Defi.ledgerIdOf(Defi.askAsset(o.side)), Defi.askArgs(o, taker, stamp)));
+    let answer = dClassify(await* DefiLedger.transferFrom(Defi.ledgerIdOf(Defi.askAsset(o.side)), Defi.askArgs(o, taker, stamp)));
     switch (o.status) {
       case (#Locked(d)) { if (d.stamp != stamp or d.taker != taker) { dLate(id, answer, "ask"); return null } };
       case (_) { dLate(id, answer, "ask"); return null };
@@ -252,7 +236,7 @@ mixin (
       dReview(o, #payout, ?taker, ?askBlock, stamp);
       return;
     };
-    let answer = dClassifyTransfer(await* DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.payoutArgs(o, taker, stamp)));
+    let answer = dClassify(await* DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.payoutArgs(o, taker, stamp)));
     switch (o.status) {
       case (#Paid(d)) { if (d.payoutStamp != stamp) { dLate(id, answer, "payout"); return } };
       case (_) { dLate(id, answer, "payout"); return };
@@ -277,7 +261,7 @@ mixin (
   // so a repeated call can never send more than that.
   func dSwapFee(o : Types.Offer) : async* Bool {
     if (Defi.swapFeeOf(o) == 0) return true;
-    let answer = dClassifyTransfer(await* DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.swapFeeArgs(o, Defi.stampOf(Time.now()))));
+    let answer = dClassify(await* DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.swapFeeArgs(o, Defi.stampOf(Time.now()))));
     switch (answer) {
       case (#done(block)) {
         dLog(o.id, Principal.fromText(Cfg.TREASURY), "swap_fee", "The swap fee was sent to the treasury in block " # block.toText() # ".");
@@ -306,7 +290,7 @@ mixin (
       dReview(o, #refund, null, null, stamp);
       return;
     };
-    let answer = dClassifyTransfer(await* DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.refundArgs(o, stamp)));
+    let answer = dClassify(await* DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.refundArgs(o, stamp)));
     switch (o.status) {
       case (#Refunding(d)) { if (d.stamp != stamp) { dLate(id, answer, "refund"); return } };
       case (_) { dLate(id, answer, "refund"); return };
@@ -373,20 +357,17 @@ mixin (
     switch (Defi.acceptError(o, caller, expectedSide, expectedSell, expectedAsk, now)) { case (?e) return #err(e); case null {} };
     // The taker must be able to pay before the offer is touched. A taker without balance or
     // authorization is refused here and neither locks nor delays the offer. No lock is held
-    // during these checks, so the maker can cancel at any time.
-    switch (await* dTakerCanPay(o, caller)) {
-      case (?e) {
+    // during these checks, so the maker can cancel at any time. A fee change at the payout ledger
+    // is caught here too, before the taker pays.
+    switch (await* dAcceptReads<system>(o, caller)) {
+      case (#ok) {};
+      case (#refused(e)) {
         // Only the admin sees this in the events. The public log is not touched by refused accepts.
         // A warning is kept once per offer, so repeated refused accepts cannot push other events out.
         dEvent(id, #warning, "accept_denied", e);
         return #err(e);
       };
-      case null {};
-    };
-    // A fee change at a ledger is caught here, before the taker pays.
-    switch (await* dFeesMatch()) {
-      case (#same) {};
-      case (#changed) {
+      case (#feeChanged) {
         dBadFee(id, "accept check");
         return #err("The desk is paused.");
       };
@@ -472,7 +453,6 @@ mixin (
       minExpiryNs = Cfg.MIN_EXPIRY_NS;
       maxExpiryNs = Cfg.MAX_EXPIRY_NS;
       maxActivePerPrincipal = Cfg.MAX_ACTIVE_PER_PRINCIPAL;
-      acceptCooldownNs = Cfg.ACCEPT_COOLDOWN_NS;
       spenderSubaccount = Defi.spenderSub();
       pause = defiState.pause;
       ledgersChecked = defiState.ledgersChecked;
@@ -480,6 +460,7 @@ mixin (
       enforceCanister = Cfg.ENFORCE_CANISTER;
       swapFeeBps = Cfg.SWAP_FEE_BPS;
       treasury = Cfg.TREASURY;
+      now = Time.now();
     };
   };
 
