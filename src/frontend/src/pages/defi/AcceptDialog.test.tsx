@@ -8,7 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { OfferView, Side } from "../../backend";
+import type { OfferView, Side, StatusView } from "../../backend";
 import AcceptDialog from "./AcceptDialog";
 
 const accept = vi.fn();
@@ -17,10 +17,12 @@ let feeBps: bigint | undefined;
 let quote: bigint | null = 93_500n * 100_000_000n;
 let quoteLoading = false;
 let configError = false;
+let watched: StatusView | undefined;
 vi.mock("./useDefiTrade", () => ({ useAcceptOffer: () => accept }));
 vi.mock("./useDefi", () => ({
   useSwapQuotes: () => [quote],
   useSwapQuoteState: () => ({ quote, loading: quoteLoading }),
+  useWatchedOffer: () => ({ data: watched }),
   useDefiConfig: () => ({
     data: feeBps === undefined ? undefined : { swapFeeBps: feeBps },
     isError: configError,
@@ -50,6 +52,7 @@ beforeEach(() => {
   quote = 93_500n * 100_000_000n;
   quoteLoading = false;
   configError = false;
+  watched = undefined;
 });
 afterEach(cleanup);
 
@@ -150,13 +153,13 @@ describe("AcceptDialog", () => {
     }
   });
 
-  it("waits for the market price before allowing the payment", () => {
+  it("waits for the market price before allowing the payment, and says so", () => {
     quoteLoading = true;
     open();
     expect(
       (
         screen.getByRole("button", {
-          name: "Confirm and pay",
+          name: "Comparing with ICPSwap…",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(true);
@@ -219,8 +222,9 @@ describe("AcceptDialog", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
     await waitFor(() =>
-      expect(screen.getByText("Your payment was sent.")).toBeTruthy(),
+      expect(screen.getByText("You received 99,690 GOLDAO.")).toBeTruthy(),
     );
+    expect(screen.getByText("Received")).toBeTruthy();
     expect(accept).toHaveBeenCalledTimes(1);
     expect(accept.mock.calls[0][0]).toEqual({
       id: 41n,
@@ -283,5 +287,41 @@ describe("AcceptDialog", () => {
       ).toBeTruthy(),
     );
     expect(screen.queryByText("Your payment was sent.")).toBeNull();
+  });
+
+  it("follows the trade after the payment until the tokens arrive", async () => {
+    accept.mockResolvedValue({
+      ok: true,
+      status: { __kind__: "Paid", Paid: null },
+    });
+    const view = open();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    await waitFor(() =>
+      expect(screen.getByText("Your payment was sent.")).toBeTruthy(),
+    );
+    expect(screen.getByText("Releasing")).toBeTruthy();
+    watched = { __kind__: "Completed" } as unknown as StatusView;
+    view.rerender(<AcceptDialog offer={offer} onClose={() => {}} />);
+    expect(screen.getByText("You received 99,690 GOLDAO.")).toBeTruthy();
+  });
+
+  it("does not warn about the balance while paying or after paying", async () => {
+    let finish: (v: unknown) => void = () => {};
+    accept.mockReturnValue(
+      new Promise((r) => {
+        finish = r;
+      }),
+    );
+    const view = open();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    // The payment already left the wallet: the new balance no longer covers this offer.
+    balances = { GOLDAO: 0n, ICP: 1n * E8S };
+    view.rerender(<AcceptDialog offer={offer} onClose={() => {}} />);
+    expect(screen.queryByText(/Not enough ICP/)).toBeNull();
+    await act(async () => {
+      finish({ ok: true, status: { __kind__: "Completed", Completed: null } });
+    });
+    expect(screen.queryByText(/Not enough ICP/)).toBeNull();
+    expect(screen.getByText("Received")).toBeTruthy();
   });
 });
