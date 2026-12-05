@@ -32,11 +32,9 @@ import { useDefiConfig, useSwapQuoteState, useWatchedOffer } from "./useDefi";
 import { useAcceptOffer } from "./useDefiTrade";
 import { useWalletBalances } from "./useDefiWallet";
 
-// The second check is shown as part of the authorization: to the person it is one step.
 const STEPS: Record<AcceptStep, number> = {
   check: 0,
   approve: 1,
-  recheck: 1,
   accept: 2,
 };
 const STEP_LABELS = [
