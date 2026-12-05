@@ -96,11 +96,11 @@ const seen = {
 };
 
 describe("runAccept", () => {
-  it("checks, authorizes, checks again and accepts, in that order", async () => {
+  it("checks, authorizes and accepts, in that order", async () => {
     const steps: string[] = [];
     const { d, calls } = deps({ onStep: (s) => steps.push(s) });
     expect(await runAccept(d, seen)).toMatchObject({ ok: true });
-    expect(steps).toEqual(["check", "approve", "recheck", "accept"]);
+    expect(steps).toEqual(["check", "approve", "accept"]);
     expect(calls).toEqual(["approve", "accept"]);
   });
 
@@ -217,19 +217,17 @@ describe("runAccept", () => {
     expect(calls).toEqual(["approve"]);
   });
 
-  it("does not accept if the balance dropped after the first check", async () => {
+  it("does not read the ledger again after authorizing: a late copy of it cannot stop the payment", async () => {
     let reads = 0;
     const { d, calls } = deps({
-      readBalance: async () => (++reads > 1 ? 1n * E8S : 10n * E8S),
+      readAllowance: async () => {
+        reads++;
+        return 0n;
+      },
     });
-    expect(await runAccept(d, seen)).toMatchObject({ code: "funds" });
-    expect(calls).toEqual(["approve"]);
-  });
-
-  it("does not accept if the authorization is not on the ledger", async () => {
-    const { d, calls } = deps({ readAllowance: async () => 0n });
-    expect(await runAccept(d, seen)).toMatchObject({ code: "allowance" });
-    expect(calls).toEqual(["approve"]);
+    expect(await runAccept(d, seen)).toMatchObject({ ok: true });
+    expect(reads).toBe(1);
+    expect(calls).toEqual(["approve", "accept"]);
   });
 
   it("ignores a second call for the same offer while one is running", async () => {
@@ -386,7 +384,7 @@ describe("time of the canister", () => {
       },
     });
     await runAccept(d, seen);
-    expect(seenNow).toEqual([NOW, NOW]);
+    expect(seenNow).toEqual([NOW]);
   });
 });
 
@@ -486,11 +484,11 @@ function createDeps(over: Partial<CreateDeps> = {}) {
 }
 
 describe("runCreate", () => {
-  it("checks, authorizes, checks again and creates, in that order", async () => {
+  it("checks, authorizes and creates, in that order", async () => {
     const steps: string[] = [];
     const { d, calls } = createDeps({ onStep: (s) => steps.push(s) });
     expect(await runCreate(d, terms)).toEqual({ ok: true, id: 12n });
-    expect(steps).toEqual(["check", "approve", "recheck", "create"]);
+    expect(steps).toEqual(["check", "approve", "create"]);
     expect(calls).toEqual(["approve", "create"]);
   });
 
@@ -580,13 +578,17 @@ describe("runCreate", () => {
     expect([...a.calls, ...b.calls]).toEqual([]);
   });
 
-  it("does not create if the balance dropped after authorizing", async () => {
+  it("does not read the ledger again after authorizing", async () => {
     let reads = 0;
     const { d, calls } = createDeps({
-      readBalance: async () => (reads++ === 0 ? 5000n * E8S : 10n * E8S),
+      readBalance: async () => {
+        reads++;
+        return 5000n * E8S;
+      },
     });
-    expect(await runCreate(d, terms)).toMatchObject({ code: "funds" });
-    expect(calls).toEqual(["approve"]);
+    expect(await runCreate(d, terms)).toEqual({ ok: true, id: 12n });
+    expect(reads).toBe(1);
+    expect(calls).toEqual(["approve", "create"]);
   });
 
   it("reports a refusal from the desk", async () => {
