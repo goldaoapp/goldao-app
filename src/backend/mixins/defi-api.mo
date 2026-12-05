@@ -10,6 +10,7 @@ import Icrc "../lib/icrc";
 import Cfg "../lib/defi-config";
 import Defi "../lib/defi";
 import DefiLedger "../lib/defi-ledger";
+import DefiBlocks "../lib/defi-blocks";
 import Types "../types/defi";
 
 // DEFI DESK API. Offers between GOLDAO and ICP with the funds of the maker held in escrow.
@@ -618,8 +619,8 @@ mixin (
   // Settles an offer that needs review. Funds only go to the accounts already stored in the offer.
   // For the legs of the escrow, its balance decides: the full amount is still there when the leg
   // did not happen, and anything less means it did. Funds sent to the account by others cannot
-  // block the decision. For the ask leg the admin
-  // checks the ledger and passes the block of the payment, or nothing when there was no payment.
+  // block the decision. For the ask leg the admin passes the block of the payment, which is read
+  // from the ledger and must match it exactly, or nothing when there was no payment.
   public shared ({ caller }) func defiAdminResolve(id : Nat, askBlock : ?Nat) : async Result.Result<Types.StatusView, Text> {
     if (not dIsAdmin(caller)) return #err("Not allowed.");
     let o = switch (defiState.offers.get(id)) { case (?o) o; case null return #err("Offer not found.") };
@@ -635,6 +636,21 @@ mixin (
             case (#ask) {
               switch (askBlock, r.taker) {
                 case (?b, ?t) {
+                  // The block is read from the ledger: it must be exactly this payment.
+                  let asset = Defi.askAsset(o.side);
+                  let expected = {
+                    from = Icrc.account(t);
+                    to = Icrc.account(o.maker);
+                    spender = { owner = dMe<system>(); subaccount = ?Defi.spenderSub() };
+                    amount = o.askAmount;
+                    memo = Defi.memo(o.id, #ask);
+                  };
+                  switch (await* DefiBlocks.check(asset, Defi.ledgerIdOf(asset), b, expected)) {
+                    case (#ok) {};
+                    case (#mismatch(m)) return #err(m);
+                    case (#noAnswer) return #err("The ledger did not answer. Try again.");
+                  };
+                  if (o.status != before) return #err("The offer changed. Try again.");
                   note := "An admin confirmed the taker payment in block " # b.toText() # ".";
                   o.status := #Paid({ taker = t; askBlock = b; payoutStamp = Defi.stampOf(now) });
                   await* dPayout(id);
