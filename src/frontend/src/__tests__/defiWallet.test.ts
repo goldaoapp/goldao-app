@@ -104,7 +104,6 @@ function offer(over: Partial<OfferView>): OfferView {
     createdAt: 0n,
     side: "sellGoldao" as Side,
     sellAmount: 1000n * E8S,
-    acceptAfter: 0n,
     ...over,
   };
 }
