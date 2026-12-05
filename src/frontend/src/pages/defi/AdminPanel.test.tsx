@@ -109,6 +109,22 @@ describe("AdminPanel", () => {
     expect(screen.getByRole("alert").textContent).toBe("Not allowed.");
   });
 
+  it("keeps the panel and what was typed when a later refresh fails", () => {
+    const panel = render(<AdminPanel />);
+    const input = screen.getByLabelText("Number of the offer to return");
+    fireEvent.change(input, { target: { value: "12" } });
+    view = { ...view, isError: true, error: new Error("net") };
+    panel.rerender(<AdminPanel />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      (
+        screen.getByLabelText(
+          "Number of the offer to return",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("12");
+  });
+
   it("lists what needs review and the events", () => {
     render(<AdminPanel />);
     expect(screen.getByText("Needs review")).toBeTruthy();
