@@ -179,7 +179,11 @@ function Body({
               </p>
               <Row label="Taken from your wallet, at most">
                 <span className="font-mono text-xs">
-                  {fmtAmount(pay.amount + payFee * 2n, pay.asset)} {pay.asset}
+                  {fmtAmount(pay.amount + payFee * 2n, pay.asset)} {pay.asset}{" "}
+                  <span className={inkFaint}>
+                    ({fmtAmount(pay.amount, pay.asset)} +{" "}
+                    {fmtAmount(payFee * 2n, pay.asset)} fees)
+                  </span>
                 </span>
               </Row>
             </div>
