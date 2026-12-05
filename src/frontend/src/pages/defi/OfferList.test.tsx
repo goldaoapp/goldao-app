@@ -24,7 +24,6 @@ function offer(over: Partial<OfferView>): OfferView {
     createdAt: BigInt(NOW) * NS,
     side: "sellGoldao" as Side,
     sellAmount: 100_000n * E8S,
-    acceptAfter: 0n,
     ...over,
   };
 }
@@ -153,7 +152,7 @@ describe("OfferList", () => {
     const waiting = ask({
       id: 7n,
       maker: Principal.anonymous(),
-      acceptAfter: BigInt(NOW + 5 * 60_000) * NS,
+      expiresAt: BigInt(NOW - 60_000) * NS,
     });
     const open = ask({ id: 9n, maker: Principal.anonymous() });
     const own = ask({ id: 10n });
@@ -163,7 +162,6 @@ describe("OfferList", () => {
       me: mine,
       action: (o) => <button type="button">take {o.id.toString()}</button>,
     });
-    expect(within(table()).getByText("In 5m")).toBeTruthy();
     expect(within(table()).queryByText("take 7")).toBeNull();
     expect(within(table()).getByText("take 9")).toBeTruthy();
     expect(within(table()).getByText("take 10")).toBeTruthy();
