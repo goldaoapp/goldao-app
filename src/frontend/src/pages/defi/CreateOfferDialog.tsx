@@ -397,6 +397,11 @@ function Body({ onClose }: { onClose: () => void }) {
               {error}
             </p>
           )}
+          {!config && (
+            <p className={cn("text-xs", inkMid)}>
+              Reading the desk settings. The button turns on when they arrive.
+            </p>
+          )}
           {busy && <TradeProgress steps={STEP_LABELS} current={stage.step} />}
           {stage.kind === "failed" && (
             <p role="alert" className="text-xs text-[color:var(--term-warn)]">
