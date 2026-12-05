@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/context/AuthContext";
 import { shortPrincipal } from "@/lib/common-format";
+import { type BlockCheck, checkAskBlock } from "@/lib/defi-blocks";
 import { fmtAmount, fmtDateNs, statusInfo, takerLegs } from "@/lib/defi-format";
 import {
   eyebrow,
@@ -349,6 +350,13 @@ function AdminOffer({
 }) {
   const [block, setBlock] = useState("");
   const [confirming, setConfirming] = useState(false);
+  // The ledger check of the typed block. Resolving with a block needs a passed check of that block.
+  const [check, setCheck] = useState<{
+    block: string;
+    ok: boolean;
+    checks: BlockCheck[];
+  } | null>(null);
+  const [checking, setChecking] = useState(false);
   const [note, setNote] = useState("");
   const { get: sold, pay: asked } = takerLegs(offer);
   const info = statusInfo(offer.status);
@@ -358,6 +366,30 @@ function AdminOffer({
     (offer.status.__kind__ === "NeedsReview" &&
       String(offer.status.NeedsReview) === "ask");
   const blockValid = block === "" || /^\d{1,15}$/.test(block);
+  const blockChecked =
+    block === "" || (check !== null && check.block === block && check.ok);
+  const runCheck = async () => {
+    setChecking(true);
+    try {
+      const r = await checkAskBlock(offer, BigInt(block));
+      setCheck({ block, ...r });
+    } catch (e) {
+      setCheck({
+        block,
+        ok: false,
+        checks: [
+          {
+            label: "Ledger",
+            expected: "an answer",
+            found: e instanceof Error ? e.message.slice(0, 120) : "no answer",
+            ok: false,
+          },
+        ],
+      });
+    } finally {
+      setChecking(false);
+    }
+  };
 
   return (
     <li className="flex flex-col gap-2 px-4 py-3 text-xs">
@@ -420,9 +452,20 @@ function AdminOffer({
                 className="h-8 w-64 font-mono text-xs"
               />
             )}
+            {needsBlock && block !== "" && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy || checking || !blockValid}
+                onClick={() => void runCheck()}
+                data-ocid="defi.admin.checkblock"
+              >
+                {checking ? "Checking" : "Check block"}
+              </Button>
+            )}
             <Button
               size="sm"
-              disabled={busy || !blockValid}
+              disabled={busy || !blockValid || (needsBlock && !blockChecked)}
               onClick={() => setConfirming(true)}
               data-ocid="defi.admin.resolve"
             >
@@ -432,6 +475,37 @@ function AdminOffer({
         )}
       </div>
       {note && <p className={inkMid}>{note}</p>}
+      {needsBlock && check && check.block === block && (
+        <ul
+          className="flex flex-col gap-1 font-mono text-[11px]"
+          aria-label="Ledger check of the block"
+        >
+          {check.checks.map((c) => (
+            <li key={c.label} className="flex flex-wrap gap-x-2">
+              <span
+                className={
+                  c.ok
+                    ? "text-[color:var(--term-green)]"
+                    : "text-[color:var(--term-warn)]"
+                }
+              >
+                {c.ok ? "OK" : "NO"}
+              </span>
+              <span>{c.label}</span>
+              {!c.ok && (
+                <span className={inkFaint}>
+                  expected {c.expected}, found {c.found}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {needsBlock && block !== "" && !blockChecked && (
+        <p className={inkFaint}>
+          Check the block on the ledger before resolving with it.
+        </p>
+      )}
       {confirming && (
         <ConfirmDialog
           title={`Resolve offer #${offer.id}?`}
