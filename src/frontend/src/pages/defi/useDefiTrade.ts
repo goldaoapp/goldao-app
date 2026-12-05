@@ -10,9 +10,11 @@ import {
   DEFI_SPENDER_SUB,
   type Failure,
   type Pass,
+  REFRESH_WAIT_MS,
   type SeenOffer,
   runAccept,
   runCreate,
+  withTimeout,
 } from "@/lib/defi-actions";
 import { type Asset, needsAdvance } from "@/lib/defi-format";
 import {
@@ -76,10 +78,14 @@ function useSigner() {
 function useRefresh() {
   const queryClient = useQueryClient();
   return useCallback(async () => {
-    await Promise.all(
-      ["wallet", "open", "mine", "summary", "trades"].map((k) =>
-        queryClient.invalidateQueries({ queryKey: ["defi", k] }),
-      ),
+    await withTimeout(
+      Promise.all(
+        ["wallet", "open", "mine", "summary", "trades"].map((k) =>
+          queryClient.invalidateQueries({ queryKey: ["defi", k] }),
+        ),
+      ).then(() => undefined),
+      REFRESH_WAIT_MS,
+      undefined,
     );
   }, [queryClient]);
 }
@@ -191,11 +197,13 @@ export function useCreateOffer() {
       if (!result.ok) return result;
       // The desk answers once the deposit call returns; without a confirmed deposit the offer is
       // still being created. Unknown counts as not open yet.
-      let open = false;
-      try {
-        const mine = await signer.actor.defiMyOffers();
-        open = mine.find((o) => o.id === result.id)?.status.__kind__ === "Open";
-      } catch {}
+      const mine = await withTimeout(
+        signer.actor.defiMyOffers(),
+        REFRESH_WAIT_MS,
+        [],
+      );
+      const open =
+        mine.find((o) => o.id === result.id)?.status.__kind__ === "Open";
       return { ...result, open };
     },
     [signer, refresh],
