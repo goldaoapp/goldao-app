@@ -205,26 +205,21 @@ mixin (
   };
 
   // Whether the taker can pay the ask and its fee, and whether the ledger of the payout still charges
-  // the fee the desk was built for. Balance and authorization are asked at the same time. The fee is
-  // read only for a taker who can pay, so refused accepts cost no more than before. A fee change at
-  // the ledger of the ask is refused by that ledger before anything moves, so only the payout ledger
-  // is read.
+  // the fee the desk was built for. The three reads are asked at the same time. A fee change at the
+  // ledger of the ask is refused by that ledger before anything moves, so only the payout ledger is read.
   func dAcceptReads<system>(o : Types.Offer, taker : Principal) : async* { #ok; #refused : Text; #feeChanged; #noAnswer } {
     let ask = Defi.askAsset(o.side);
     let sell = Defi.sellAsset(o.side);
     let need = o.askAmount + Defi.feeOf(ask);
     let spender = { owner = dMe<system>(); subaccount = ?Defi.spenderSub() };
-    switch (await* DefiLedger.balanceAndAllowance(Defi.ledgerIdOf(ask), Icrc.account(taker), spender)) {
-      case null return #noAnswer;
-      case (?(balance, a)) {
+    switch (await* DefiLedger.balanceAllowanceAndFee(Defi.ledgerIdOf(ask), Icrc.account(taker), spender, Defi.ledgerIdOf(sell))) {
+      case null #noAnswer;
+      case (?(balance, a, fee)) {
         if (balance < need) return #refused("Not enough balance.");
         let expired = switch (a.expires_at) { case (?t) t.toNat() <= Time.now().toNat() + Cfg.ALLOWANCE_MARGIN_NS; case null false };
         if (a.allowance < need or expired) return #refused("The authorization is missing, too small or expired.");
+        if (fee == Defi.feeOf(sell)) #ok else #feeChanged;
       };
-    };
-    switch (await* DefiLedger.feeOf(Defi.ledgerIdOf(sell))) {
-      case null #noAnswer;
-      case (?fee) { if (fee == Defi.feeOf(sell)) #ok else #feeChanged };
     };
   };
 
