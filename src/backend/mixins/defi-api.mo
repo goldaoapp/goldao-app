@@ -235,7 +235,8 @@ mixin (
       dReview(o, #ask, ?taker, null, stamp);
       return null;
     };
-    let answer = dClassify(await* DefiLedger.transferFrom(Defi.ledgerIdOf(Defi.askAsset(o.side)), Defi.askArgs(o, taker, stamp)));
+    let raw = await* DefiLedger.transferFrom(Defi.ledgerIdOf(Defi.askAsset(o.side)), Defi.askArgs(o, taker, stamp));
+    let answer = dClassify(raw);
     switch (o.status) {
       case (#Locked(d)) { if (d.stamp != stamp or d.taker != taker) { dLate(id, answer, "ask"); return null } };
       case (_) { dLate(id, answer, "ask"); return null };
@@ -246,11 +247,23 @@ mixin (
         dLog(id, taker, "paid", "The taker paid the maker.");
         null;
       };
-      // The ledger checks for a duplicate before balance and authorization, so a refusal of the same
-      // transfer proves the payment was never made: the offer opens again, on a retry too.
+      // A first attempt that is refused never paid. On a retry only a refusal for funds or
+      // authorization proves it: the ledgers check those after the duplicate check, so a payment
+      // already made would answer Duplicate. Any other refusal on a retry leaves the offer as it is.
+      // This holds while the retry is the same transfer: fees are not changed with offers in Locked.
       case (#refused(msg)) {
-        dReopen(o, taker, msg);
-        if (first) ?msg else null;
+        let unpaid = switch (raw) {
+          case (?#Err(#InsufficientFunds(_))) true;
+          case (?#Err(#InsufficientAllowance(_))) true;
+          case (_) false;
+        };
+        if (first or unpaid) {
+          dReopen(o, taker, msg);
+          if (first) ?msg else null;
+        } else {
+          dEvent(id, #warning, "ask_retry", msg);
+          null;
+        };
       };
       case (#badFee) {
         dBadFee(id, "ask");
@@ -358,10 +371,10 @@ mixin (
     if (dPaymentPending(caller)) return #err(Defi.PENDING_TEXT);
     // The maker must be able to fund the escrow before the offer takes a place on the desk.
     switch (await* dMakerCanFund<system>(caller, side, sellAmount)) { case (?e) return #err(e); case null {} };
-    switch (dClosedReason<system>()) { case (?r) return #err(r); case null {} };
-    if (dPaymentPending(caller)) return #err(Defi.PENDING_TEXT);
     Defi.prune(defiState);
     await* dReclaim(caller);
+    switch (dClosedReason<system>()) { case (?r) return #err(r); case null {} };
+    if (dPaymentPending(caller)) return #err(Defi.PENDING_TEXT);
     switch (Defi.capsError(defiState, caller)) { case (?e) return #err(e); case null {} };
     let id = defiState.nextId;
     defiState.nextId += 1;
