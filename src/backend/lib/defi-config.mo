@@ -26,7 +26,7 @@ module {
   // Swap fee of a completed trade, in basis points of the amount sold. It is taken from what the taker
   // receives and sent to the treasury. Cancelled and expired offers never pay it. When it is not
   // larger than the ledger fee it is not charged, so the escrow always ends at zero.
-  public let SWAP_FEE_BPS : Nat = 30;
+  public let SWAP_FEE_BPS : Nat = 50;
   public let TREASURY : Text = "mkbc4-kaq3u-voc2z-j7yut-xgc3h-2gcgd-hfuzl-ss6uo-4q5q7-egfp4-qqe";
 
   public let MAX_ACTIVE_OFFERS : Nat = 500;
