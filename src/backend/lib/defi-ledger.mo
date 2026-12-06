@@ -35,6 +35,18 @@ module {
     } catch (_) { null };
   };
 
+  // Balance and authorization of an account at one ledger and the fee of another ledger, asked at the
+  // same time. Null when any of them did not answer.
+  public func balanceAllowanceAndFee(ledgerId : Text, owner : Icrc.Account, spender : Icrc.Account, feeLedgerId : Text) : async* ?(Nat, Icrc.Allowance, Nat) {
+    try {
+      let ledger = ledgerAt(ledgerId);
+      let balance = ledger.icrc1_balance_of(owner);
+      let allowance = ledger.icrc2_allowance({ account = owner; spender });
+      let fee = ledgerAt(feeLedgerId).icrc1_fee();
+      ?(await balance, await allowance, await fee);
+    } catch (_) { null };
+  };
+
   public func symbolOf(ledgerId : Text) : async* ?Text {
     try { ?(await ledgerAt(ledgerId).icrc1_symbol()) } catch (_) { null };
   };
