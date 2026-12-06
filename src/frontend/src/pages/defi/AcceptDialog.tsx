@@ -301,20 +301,32 @@ function Result({
   onClose: () => void;
 }) {
   const [slow, setSlow] = useState(false);
+  const [since] = useState(() => Date.now());
   useEffect(() => {
     const t = setTimeout(() => setSlow(true), WATCH_MS);
     return () => clearTimeout(t);
   }, []);
   const kind0 = first.__kind__;
   const firstFinal = kind0 === "Completed" || kind0 === "NeedsReview";
-  const { data: live } = useWatchedOffer(id, !firstFinal && !slow);
+  const { data: live, dataUpdatedAt } = useWatchedOffer(
+    id,
+    !firstFinal && !slow,
+  );
+  // An offer that is no longer among the trades of the person was opened again: nothing was paid.
+  const reopened = !firstFinal && dataUpdatedAt > since && live === undefined;
   const status = live ?? first;
   const kind = status.__kind__;
-  const finished = kind === "Completed" || kind === "NeedsReview";
+  const finished = reopened || kind === "Completed" || kind === "NeedsReview";
   const waiting = !finished && !slow;
 
-  const view =
-    kind === "Completed"
+  const view = reopened
+    ? {
+        tone: "warn" as const,
+        chip: "Not paid",
+        text: "The payment was not made.",
+        note: "The offer is open again.",
+      }
+    : kind === "Completed"
       ? {
           tone: "good" as const,
           chip: "Received",
