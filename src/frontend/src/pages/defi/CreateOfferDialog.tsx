@@ -6,7 +6,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import {
   type CreateInput,
   type CreateStep,
@@ -14,11 +13,9 @@ import {
 } from "@/lib/defi-actions";
 import {
   type Asset,
-  afterReleaseFee,
   askFromRate,
   createPriceCheck,
   fmtAmount,
-  fmtAmountExact,
   rateE8Of,
   rateInFavor,
   rateText,
@@ -34,7 +31,7 @@ import { cn } from "@/lib/utils";
 import { Check, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Side } from "../../backend";
-import { Chip } from "./DefiBits";
+import { Chip, TokenLogo } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
 import {
   useDefiConfig,
@@ -60,7 +57,7 @@ const EXPIRIES = [
 const DEFAULT_EXPIRY = 365 * DAY;
 
 /** Shortcuts of the rate, in percent from the market, in the direction that is better for the maker. */
-const RATE_STEPS = [0, 2, 5, 10, 20] as const;
+const RATE_STEPS = [0, 5, 10, 20] as const;
 
 /** Pause after typing before ICPSwap is asked for a quote of the amount. */
 const QUOTE_DEBOUNCE_MS = 400;
@@ -115,21 +112,10 @@ export default function CreateOfferDialog({
   );
 }
 
-const segment = (on: boolean) =>
-  cn(
-    "h-10 rounded-md text-sm font-semibold transition-colors disabled:opacity-50",
-    on
-      ? "bg-primary text-primary-foreground"
-      : "text-[color:var(--term-ink-mid)] hover:text-[color:var(--term-ink)]",
-  );
-
-const tab = (on: boolean) =>
-  cn(
-    "rounded px-2.5 py-1 text-xs transition-colors disabled:opacity-50",
-    on
-      ? "bg-background font-semibold text-[color:var(--term-ink)] shadow-sm"
-      : "text-[color:var(--term-ink-mid)] hover:text-[color:var(--term-ink)]",
-  );
+const CARD =
+  "flex flex-col gap-2 rounded-2xl border border-[color:var(--term-border)] bg-[var(--term-alt)] px-4 py-3.5";
+const FIELD =
+  "min-w-0 flex-1 bg-transparent font-mono text-2xl font-semibold text-[color:var(--term-ink)] outline-none disabled:opacity-60";
 
 function Body({ onClose }: { onClose: () => void }) {
   const [side, setSide] = useState<Side>(SELL_ICP);
@@ -209,14 +195,6 @@ function Body({ onClose }: { onClose: () => void }) {
     setRateInput("");
     reset();
   };
-  const pickMode = (m: Mode) => {
-    if (m === mode) return;
-    // The other field takes the value the person sees now, so switching never changes the price.
-    if (m === "amount" && ask !== null) setAskText(fmtExact(ask));
-    if (m === "rate" && rate > 0n) setRateInput(fmtExact(rate));
-    setMode(m);
-    reset();
-  };
   const pickStep = (percent: number) => {
     if (!spot) return;
     setRateInput(rateText(rateInFavor(side, spot, percent)));
@@ -272,7 +250,19 @@ function Body({ onClose }: { onClose: () => void }) {
     price.blocked ||
     (price.confirm && !understood);
 
-  const vs = price?.vsSwap ?? null;
+  // What the person sees in the two linked fields: the one typed last, and the other worked out.
+  const rateShown =
+    mode === "rate" ? rateInput : rate > 0n ? rateText(Number(rate) / 1e8) : "";
+  const getShown =
+    mode === "amount" ? askText : ask !== null ? fmtExact(ask) : "";
+  const gain =
+    price?.vsSwap !== null &&
+    price?.vsSwap !== undefined &&
+    ask !== null &&
+    swapOut !== null
+      ? ask - swapOut
+      : null;
+  const sellsGoldao = side === SELL_GOLDAO;
 
   return (
     <DialogContent
@@ -293,185 +283,182 @@ function Body({ onClose }: { onClose: () => void }) {
       {stage.kind === "done" ? (
         <Published id={stage.id} openAtStart={stage.open} onClose={onClose} />
       ) : (
-        <div className="flex flex-col gap-5">
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-[color:var(--term-border-faint)] p-1">
+        <div className="flex flex-col gap-4">
+          <fieldset className="m-0 grid grid-cols-2 gap-1 rounded-xl border-0 bg-[var(--term-alt)] p-1">
+            <legend className="sr-only">Side</legend>
             {[
-              { v: SELL_ICP, label: "Buy GOLDAO" },
-              { v: SELL_GOLDAO, label: "Sell GOLDAO" },
-            ].map(({ v, label }) => (
+              { v: SELL_ICP, label: "Buy GOLDAO", logo: "ICP" as Asset },
+              { v: SELL_GOLDAO, label: "Sell GOLDAO", logo: "GOLDAO" as Asset },
+            ].map(({ v, label, logo }) => (
               <button
                 key={v}
                 type="button"
                 disabled={busy}
                 aria-pressed={side === v}
                 onClick={() => pickSide(v)}
-                className={segment(side === v)}
+                className={cn(
+                  "flex h-12 items-center justify-center gap-2 rounded-lg text-[15px] transition-colors disabled:opacity-50",
+                  side === v
+                    ? "bg-[var(--term-card)] font-semibold text-[color:var(--term-ink)] shadow-sm"
+                    : "text-[color:var(--term-ink-mid)] hover:text-[color:var(--term-ink)]",
+                )}
               >
+                <TokenLogo asset={logo} size={22} />
                 {label}
               </button>
             ))}
-          </div>
+          </fieldset>
 
-          <div className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between">
-              <label
-                htmlFor="defi-create-sell"
-                className="text-sm font-semibold"
-              >
-                You sell
-              </label>
-              <span className={cn("font-mono text-[11px]", inkMid)}>
-                Balance {have === undefined ? "-" : fmtAmount(have, sellAsset)}{" "}
-                ·{" "}
-                <button
-                  type="button"
-                  disabled={busy || maxSell <= 0n}
-                  className="font-semibold text-[color:var(--term-gold)] hover:underline disabled:opacity-40"
-                  onClick={() => {
-                    setSellText(fmtExact(maxSell));
-                    reset();
-                  }}
-                >
-                  Max
-                </button>
-              </span>
-            </div>
-            <div className="relative">
-              <Input
-                id="defi-create-sell"
-                value={sellText}
-                disabled={busy}
-                onChange={(e) => {
-                  setSellText(e.target.value);
-                  reset();
-                }}
-                inputMode="decimal"
-                placeholder="0.0"
-                autoComplete="off"
-                className="h-12 pr-20 font-mono text-lg"
-              />
-              <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 font-mono text-sm font-semibold">
-                {sellAsset}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold">Price</span>
-              <div className="flex gap-0.5 rounded-md bg-[color:var(--term-border-faint)] p-0.5">
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={mode === "rate"}
-                  onClick={() => pickMode("rate")}
-                  className={tab(mode === "rate")}
-                >
-                  Set rate
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={mode === "amount"}
-                  onClick={() => pickMode("amount")}
-                  className={tab(mode === "amount")}
-                >
-                  Set amount
-                </button>
-              </div>
-            </div>
-            {mode === "rate" ? (
-              <>
-                <div className="relative">
-                  <Input
-                    aria-label="Rate in GOLDAO per ICP"
-                    value={rateInput}
-                    disabled={busy}
-                    onChange={(e) => {
-                      setRateInput(e.target.value);
+          <div className="flex flex-col gap-1.5">
+            <div className={CARD}>
+              <div className="flex items-baseline justify-between text-[13px]">
+                <label htmlFor="defi-create-sell" className={inkMid}>
+                  You sell
+                </label>
+                <span className={cn("font-mono text-xs", inkMid)}>
+                  Balance{" "}
+                  {have === undefined ? "-" : fmtAmount(have, sellAsset)} ·{" "}
+                  <button
+                    type="button"
+                    disabled={busy || maxSell <= 0n}
+                    className="font-semibold text-[color:var(--term-gold)] hover:underline disabled:opacity-40"
+                    onClick={() => {
+                      setSellText(fmtExact(maxSell));
                       reset();
                     }}
-                    inputMode="decimal"
-                    placeholder={spot ? rateText(spot) : "0.0"}
-                    autoComplete="off"
-                    className="h-12 pr-32 font-mono text-lg"
-                  />
-                  <span
-                    className={cn(
-                      "pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 font-mono text-xs",
-                      inkMid,
-                    )}
                   >
-                    GOLDAO per ICP
-                  </span>
-                </div>
-                {spot ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {RATE_STEPS.map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        disabled={busy}
-                        onClick={() => pickStep(p)}
-                        className="rounded-full border border-[color:var(--term-border)] px-3 py-1 font-mono text-xs hover:border-[color:var(--term-gold)] disabled:opacity-50"
-                      >
-                        {p === 0
-                          ? "Market"
-                          : `${side === SELL_ICP ? "+" : "−"}${p}%`}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </>
-            ) : (
-              <div className="relative">
-                <Input
-                  aria-label={`You ask (${askAsset})`}
-                  value={askText}
+                    Max
+                  </button>
+                </span>
+              </div>
+              <div className="flex items-center gap-3">
+                <TokenLogo asset={sellAsset} size={32} />
+                <input
+                  id="defi-create-sell"
+                  value={sellText}
                   disabled={busy}
                   onChange={(e) => {
-                    setAskText(e.target.value);
+                    setSellText(e.target.value);
                     reset();
                   }}
                   inputMode="decimal"
                   placeholder="0.0"
                   autoComplete="off"
-                  className="h-12 pr-20 font-mono text-lg"
+                  className={FIELD}
                 />
-                <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 font-mono text-sm font-semibold">
+                <span className={cn("font-mono text-sm", inkMid)}>
+                  {sellAsset}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2.5 px-1 py-2.5">
+              <div className="flex items-center gap-2.5">
+                <span className={cn("text-[13px]", inkMid)}>Rate</span>
+                <div className="flex h-10 items-center gap-1.5 rounded-lg border border-[color:var(--term-border)] bg-[var(--term-card)] px-3 focus-within:ring-2 focus-within:ring-[color:var(--term-gold)]">
+                  <input
+                    aria-label="Rate in GOLDAO per ICP"
+                    value={rateShown}
+                    disabled={busy}
+                    onChange={(e) => {
+                      setRateInput(e.target.value);
+                      setMode("rate");
+                      reset();
+                    }}
+                    inputMode="decimal"
+                    placeholder={spot ? rateText(spot) : "0.0"}
+                    autoComplete="off"
+                    className="w-20 bg-transparent font-mono text-base font-semibold text-[color:var(--term-ink)] outline-none"
+                  />
+                  <span className={cn("font-mono text-xs", inkFaint)}>
+                    GOLDAO / ICP
+                  </span>
+                </div>
+                {spot ? (
+                  <span className={cn("ml-auto font-mono text-xs", inkFaint)}>
+                    ICPSwap {rateText(Math.round(spot * 10) / 10)}
+                  </span>
+                ) : null}
+              </div>
+              {spot ? (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {RATE_STEPS.map((p) => {
+                    const on =
+                      mode === "rate" &&
+                      rateInput === rateText(rateInFavor(side, spot, p));
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={on}
+                        onClick={() => pickStep(p)}
+                        className={cn(
+                          "h-10 rounded-lg font-mono text-sm transition-colors disabled:opacity-50",
+                          on
+                            ? "border-2 border-[color:var(--term-gold)] bg-[var(--term-gold-soft)] font-semibold"
+                            : "border border-[color:var(--term-border)] hover:border-[color:var(--term-gold)]",
+                        )}
+                      >
+                        {p === 0 ? "Market" : `+${p}%`}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+
+            <div className={CARD}>
+              <div className="flex items-center justify-between gap-2 text-[13px]">
+                <label htmlFor="defi-create-get" className={inkMid}>
+                  {sellsGoldao ? "You get if it sells" : "You get if it buys"}
+                </label>
+                {quoteLoading && sell !== null ? (
+                  <span className={cn("font-mono text-xs", inkFaint)}>
+                    Comparing with ICPSwap…
+                  </span>
+                ) : gain !== null ? (
+                  <span
+                    className={cn(
+                      "rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold",
+                      gain >= 0n
+                        ? "bg-[var(--term-green-bg)] text-[color:var(--term-green)]"
+                        : "bg-[var(--term-warn-bg)] text-[color:var(--term-warn)]",
+                    )}
+                    data-ocid="defi.create.vs"
+                  >
+                    {gain >= 0n ? "+" : "−"}
+                    {fmtAmount(gain >= 0n ? gain : -gain, askAsset)} {askAsset}{" "}
+                    vs ICPSwap
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex items-center gap-3">
+                <TokenLogo asset={askAsset} size={32} />
+                <input
+                  id="defi-create-get"
+                  value={getShown}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setAskText(e.target.value);
+                    setMode("amount");
+                    reset();
+                  }}
+                  inputMode="decimal"
+                  placeholder="0.0"
+                  autoComplete="off"
+                  className={FIELD}
+                />
+                <span className={cn("font-mono text-sm", inkMid)}>
                   {askAsset}
                 </span>
               </div>
-            )}
-            <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
-              <span className={inkMid}>
-                {mode === "rate"
-                  ? `You ask ${ask === null ? "-" : fmtAmount(ask, askAsset)} ${askAsset}`
-                  : `Rate ${rate > 0n ? fmtAmount(rate, "GOLDAO") : "-"} GOLDAO per ICP`}
-              </span>
-              {quoteLoading && sell !== null ? (
-                <span className={inkFaint}>Comparing with ICPSwap…</span>
-              ) : vs !== null ? (
-                <span
-                  className={cn(
-                    "font-semibold",
-                    vs >= 0
-                      ? "text-[color:var(--term-green)]"
-                      : vs < -5
-                        ? "text-[color:var(--term-warn)]"
-                        : inkMid,
-                  )}
-                >
-                  {vs >= 0 ? "+" : "−"}
-                  {Math.abs(vs).toFixed(1)}% vs swapping it
-                </span>
-              ) : null}
             </div>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-semibold">Expires in</span>
-            <div className="grid grid-cols-4 gap-1 rounded-lg bg-[color:var(--term-border-faint)] p-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className={cn("text-[13px]", inkMid)}>Expires</span>
+            <div className="flex flex-wrap gap-1.5">
               {expiries.map((e) => (
                 <button
                   key={e.seconds}
@@ -479,37 +466,18 @@ function Body({ onClose }: { onClose: () => void }) {
                   disabled={busy}
                   aria-pressed={seconds === e.seconds}
                   onClick={() => setSeconds(e.seconds)}
-                  className={segment(seconds === e.seconds)}
+                  className={cn(
+                    "h-9 rounded-full px-3 font-mono text-xs transition-colors disabled:opacity-50",
+                    seconds === e.seconds
+                      ? "border border-[color:var(--term-gold)] bg-[var(--term-gold-soft)] font-semibold"
+                      : "border border-[color:var(--term-border)] hover:border-[color:var(--term-gold)]",
+                  )}
                 >
                   {e.label}
                 </button>
               ))}
             </div>
           </div>
-
-          {sell !== null && (
-            <dl className="flex flex-col gap-2 rounded-xl border border-[color:var(--term-gold)]/40 bg-[var(--term-gold-soft)] p-4">
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className={cn("text-sm", inkMid)}>You lock</dt>
-                <dd className="font-mono text-lg font-semibold">
-                  {fmtAmountExact(sell)} {sellAsset}
-                </dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-3">
-                <dt className={cn("text-sm", inkMid)}>If it sells you get</dt>
-                <dd className="font-mono text-lg font-semibold text-[color:var(--term-gold)]">
-                  {ask === null
-                    ? "-"
-                    : `${fmtAmount(ask, askAsset)} ${askAsset}`}
-                </dd>
-              </div>
-              <p className={cn("font-mono text-[11px]", inkMid)}>
-                Fees now up to {fmtAmount(fee * 2n, sellAsset)} {sellAsset} ·
-                Cancel any time, you get back{" "}
-                {fmtAmount(afterReleaseFee(sell, fee), sellAsset)} {sellAsset}
-              </p>
-            </dl>
-          )}
 
           {short && (
             <p role="alert" className="text-xs text-[color:var(--term-warn)]">
@@ -552,37 +520,36 @@ function Body({ onClose }: { onClose: () => void }) {
               {error}
             </p>
           )}
-          {busy && (
-            <TradeProgress
-              steps={STEP_LABELS}
-              marks={STEP_MARKS}
-              current={stage.step}
-            />
-          )}
           {stage.kind === "failed" && (
             <p role="alert" className="text-xs text-[color:var(--term-warn)]">
               {stage.message}
             </p>
           )}
 
-          <div className="flex justify-end gap-2">
-            {stage.kind === "failed" && stage.unknown ? (
-              <Button onClick={onClose}>Close</Button>
-            ) : (
-              <>
-                <Button variant="outline" disabled={busy} onClick={onClose}>
-                  Cancel
-                </Button>
-                <Button
-                  disabled={disabled}
-                  onClick={() => void confirm()}
-                  data-ocid="defi.create.confirm"
-                >
-                  {busy ? "Working…" : "Lock and publish"}
-                </Button>
-              </>
-            )}
-          </div>
+          {busy ? (
+            <TradeProgress
+              steps={STEP_LABELS}
+              marks={STEP_MARKS}
+              current={stage.step}
+            />
+          ) : stage.kind === "failed" && stage.unknown ? (
+            <Button className="h-14 text-base" onClick={onClose}>
+              Close
+            </Button>
+          ) : (
+            <Button
+              className="h-14 text-base font-semibold"
+              disabled={disabled}
+              onClick={() => void confirm()}
+              data-ocid="defi.create.confirm"
+            >
+              Publish offer
+            </Button>
+          )}
+          <p className={cn("-mt-1 text-center font-mono text-xs", inkFaint)}>
+            Network fees up to {fmtAmount(fee * 2n, sellAsset)} {sellAsset} ·
+            Cancel any time
+          </p>
         </div>
       )}
     </DialogContent>
