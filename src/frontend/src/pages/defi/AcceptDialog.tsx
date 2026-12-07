@@ -8,12 +8,14 @@ import {
 } from "@/components/ui/dialog";
 import type { AcceptStep } from "@/lib/defi-actions";
 import {
+  type Asset,
   afterTakerFees,
   deltaVsSwap,
   fmtAmount,
   fmtAmountExact,
-  fmtBps,
+  fmtFee,
   fmtRate,
+  gainVsSwap,
   rateOf,
   statusInfo,
   swapFeeOf,
@@ -21,12 +23,12 @@ import {
   takerReceives,
 } from "@/lib/defi-format";
 import { SEND_FEE } from "@/lib/defi-wallet";
-import { inkFaint, inkMid } from "@/lib/term-ui";
+import { inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import { Check, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { OfferView, StatusView } from "../../backend";
-import { Chip, DeltaChip, TokenAmount } from "./DefiBits";
+import { Chip } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
 import { useDefiConfig, useSwapQuoteState, useWatchedOffer } from "./useDefi";
 import { useAcceptOffer } from "./useDefiTrade";
@@ -42,6 +44,7 @@ const STEP_LABELS = [
   "Authorizing the payment",
   "Paying",
 ] as const;
+const STEP_MARKS = ["Check", "Authorize", "Pay"] as const;
 
 /** How long the accept button waits for the ICPSwap price before going on without it. */
 const QUOTE_WAIT_MS = 5_000;
@@ -49,13 +52,24 @@ const QUOTE_WAIT_MS = 5_000;
 /** How long the result panel follows the trade before pointing to My offers. */
 const WATCH_MS = 60_000;
 
+/** Length of the count up of the amount received. */
+const COUNT_MS = 700;
+
+const PILL =
+  "inline-flex items-center self-start rounded-full px-3 py-1 font-mono text-sm font-semibold";
+const PILL_TONES = {
+  good: "bg-[var(--term-green-bg)] text-[color:var(--term-green)]",
+  warn: "bg-[var(--term-warn-bg)] text-[color:var(--term-warn)]",
+  mute: "bg-[var(--term-alt)] text-[color:var(--term-ink-faint)]",
+} as const;
+
 type Stage =
   | { kind: "review" }
   | { kind: "working"; step: number }
   | { kind: "done"; status: StatusView }
   | { kind: "failed"; message: string; unknown: boolean };
 
-/** Accept an offer: one panel with what you pay and get, one button, a progress bar. */
+/** Accept an offer: what you get, one button, a progress bar and the result. */
 export default function AcceptDialog({
   offer,
   onClose,
@@ -100,17 +114,20 @@ function Body({
   const getFee = SEND_FEE[get.asset];
   const swapFee = swapFeeOf(get.amount, getFee, feeBps ?? 0n);
   const net = takerReceives(get.amount, getFee, feeBps ?? 0n);
-  const delta = deltaVsSwap(afterTakerFees(net, pay.amount, payFee), swapOut);
+  const compared = afterTakerFees(net, pay.amount, payFee);
+  const delta = deltaVsSwap(compared, swapOut);
+  const gain = gainVsSwap(compared, swapOut);
   const have = balances?.[pay.asset];
   const busy = stage.kind === "working";
   // Only while the person reviews the offer: during and after a payment the balance already moved.
   const reviewing =
     stage.kind === "review" || (stage.kind === "failed" && !stage.unknown);
   const short = reviewing && have !== undefined && have < pay.amount + payFee;
-  // Compared with swapping the same payment on ICPSwap: a note from 5% worse, and an explicit
-  // confirmation from 20% worse or when there is no price to compare with.
+  // Compared with swapping the same payment on ICPSwap: an explicit confirmation from 20% worse or
+  // when there is no price to compare with.
   const market = marketCheck(delta, swapOut, quoteLoading);
   const understood = acceptedNote === market.note;
+  const title = `${get.asset === "GOLDAO" ? "Buy" : "Sell"} GOLDAO`;
 
   const confirm = async () => {
     if (feeBps === undefined) return;
@@ -144,132 +161,105 @@ function Body({
       onEscapeKeyDown={(e) => busy && e.preventDefault()}
     >
       <DialogHeader>
-        <DialogTitle>
-          {stage.kind === "done"
-            ? "Done"
-            : `${get.asset === "GOLDAO" ? "Buy" : "Sell"} GOLDAO · offer #${seen.id}`}
-        </DialogTitle>
+        <DialogTitle className="text-xl">{title}</DialogTitle>
         <DialogDescription className="sr-only">
           Review and confirm this trade.
         </DialogDescription>
       </DialogHeader>
 
       {stage.kind !== "done" && (
-        <div className="flex flex-col gap-4">
-          <dl className="flex flex-col gap-3 text-sm">
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-3 rounded-2xl border border-[color:var(--term-border-faint)] bg-[var(--term-alt)] p-5">
+            <span className={cn("text-sm", inkMid)}>You get</span>
+            <span className="font-mono text-3xl font-semibold leading-tight">
+              {fmtAmount(net, get.asset)} {get.asset}
+            </span>
+            <GainPill gain={gain} asset={get.asset} loading={quoteLoading} />
+          </div>
+
+          <dl
+            className={cn(
+              "flex flex-col gap-3 text-[15px] transition-opacity",
+              busy && "opacity-60",
+            )}
+          >
             <Row label="You pay">
-              <TokenAmount asset={pay.asset} amount={pay.amount} exact />
-            </Row>
-            <Row label="You receive">
-              <TokenAmount asset={get.asset} amount={net} />
-            </Row>
-            <Row label="Rate">
-              <span className="font-mono text-xs">
-                {fmtRate(rateOf(seen))} GOLDAO per ICP
+              <span className="font-semibold">
+                {fmtAmountExact(pay.amount)} {pay.asset}
               </span>
             </Row>
-            <Row label="Swap fee">
-              <span className="font-mono text-xs">
-                {feeBps === undefined
-                  ? configError
-                    ? "Not available, retrying"
-                    : "Loading"
-                  : feeBps === 0n
-                    ? "Waived"
-                    : swapFee === 0n
-                      ? `${fmtBps(feeBps)} · waived on this trade`
-                      : `${fmtBps(feeBps)} · ${fmtAmount(swapFee, get.asset)} ${get.asset}`}
-              </span>
+            <Row label="Fee">
+              {feeBps === undefined
+                ? configError
+                  ? "Not available, retrying"
+                  : "Loading"
+                : `${fmtFee(swapFee)} ${get.asset}`}
             </Row>
-            <Row label="vs ICPSwap">
-              <DeltaChip delta={delta} swapOut={swapOut} asset={get.asset} />
-            </Row>
-            <div className="flex flex-col gap-1.5 border-t border-[color:var(--term-border-faint)] pt-3">
-              <Row label="Network fees, at most">
-                <span className={cn("font-mono text-xs", inkMid)}>
-                  {fmtAmount(payFee * 2n, pay.asset)} {pay.asset}
-                </span>
-              </Row>
-              <Row label="Taken from your wallet, at most">
-                <span className="font-mono text-xs">
-                  {fmtAmountExact(pay.amount + payFee * 2n)} {pay.asset}{" "}
-                  <span className={inkFaint}>
-                    ({fmtAmountExact(pay.amount)} +{" "}
-                    {fmtAmount(payFee * 2n, pay.asset)} fees)
-                  </span>
-                </span>
-              </Row>
-            </div>
+            <Row label="Rate">1 ICP = {fmtRate(rateOf(seen))} GOLDAO</Row>
           </dl>
 
           {short && (
-            <p role="alert" className="text-xs text-[color:var(--term-warn)]">
+            <p role="alert" className="text-sm text-[color:var(--term-warn)]">
               Not enough {pay.asset}. You have{" "}
               {fmtAmount(have ?? 0n, pay.asset)} {pay.asset}.
             </p>
           )}
 
-          {market.note && (
-            <p
-              role="alert"
-              className="text-xs text-[color:var(--term-warn)]"
-              data-ocid="defi.accept.market"
-            >
-              {market.note}
-            </p>
-          )}
-          {market.confirm && (
-            <label className="flex items-start gap-2 text-xs text-[color:var(--term-warn)]">
+          {market.confirm && !busy && (
+            <label className="flex min-h-11 items-center gap-3 rounded-xl bg-[var(--term-warn-bg)] p-3.5 text-[15px] text-[color:var(--term-warn)]">
               <input
                 type="checkbox"
-                className="mt-0.5"
+                className="size-5"
                 checked={understood}
-                disabled={busy}
                 onChange={(e) =>
                   setAcceptedNote(e.target.checked ? market.note : null)
                 }
                 data-ocid="defi.accept.understood"
               />
-              I understand and still want to take this offer.
+              I accept this price
             </label>
           )}
 
-          {busy && <TradeProgress steps={STEP_LABELS} current={stage.step} />}
-
           {stage.kind === "failed" && (
-            <p role="alert" className="text-xs text-[color:var(--term-warn)]">
+            <p role="alert" className="text-sm text-[color:var(--term-warn)]">
               {stage.message}
             </p>
           )}
 
-          <div className="flex justify-end gap-2">
-            {stage.kind === "failed" && stage.unknown ? (
-              <Button onClick={onClose}>Close</Button>
-            ) : (
-              <>
-                <Button variant="outline" disabled={busy} onClick={onClose}>
-                  Cancel
-                </Button>
-                <Button
-                  disabled={
-                    busy ||
-                    short ||
-                    feeBps === undefined ||
-                    quoteLoading ||
-                    (market.confirm && !understood)
-                  }
-                  onClick={() => void confirm()}
-                  data-ocid="defi.accept.confirm"
-                >
-                  {busy
-                    ? "Working…"
-                    : quoteLoading
-                      ? "Comparing with ICPSwap…"
-                      : "Confirm and pay"}
-                </Button>
-              </>
-            )}
-          </div>
+          {busy ? (
+            <TradeProgress
+              steps={STEP_LABELS}
+              marks={STEP_MARKS}
+              current={stage.step}
+            />
+          ) : stage.kind === "failed" && stage.unknown ? (
+            <Button className="h-14 text-base" onClick={onClose}>
+              Close
+            </Button>
+          ) : (
+            <div className="flex gap-2.5">
+              <Button
+                variant="outline"
+                className="h-14 w-28 text-base"
+                onClick={onClose}
+              >
+                Cancel
+              </Button>
+              <Button
+                className="h-14 flex-1 text-base font-semibold"
+                disabled={
+                  short ||
+                  feeBps === undefined ||
+                  quoteLoading ||
+                  (market.confirm && !understood)
+                }
+                onClick={() => void confirm()}
+                data-ocid="defi.accept.confirm"
+              >
+                {quoteLoading ? "Comparing with ICPSwap…" : title}
+              </Button>
+            </div>
+          )}
         </div>
       )}
 
@@ -277,8 +267,9 @@ function Body({
         <Result
           id={seen.id}
           first={stage.status}
-          received={`${fmtAmount(net, get.asset)} ${get.asset}`}
+          net={net}
           asset={get.asset}
+          gain={gain}
           onClose={onClose}
         />
       )}
@@ -286,18 +277,66 @@ function Body({
   );
 }
 
+/** How much more or less the offer gives than swapping the same payment on ICPSwap. */
+function GainPill({
+  gain,
+  asset,
+  loading,
+}: {
+  gain: bigint | null;
+  asset: Asset;
+  loading: boolean;
+}) {
+  if (loading) {
+    return (
+      <span className={cn(PILL, PILL_TONES.mute)}>Comparing with ICPSwap…</span>
+    );
+  }
+  if (gain === null) {
+    return <span className={cn(PILL, PILL_TONES.mute)}>No ICPSwap price</span>;
+  }
+  const good = gain >= 0n;
+  return (
+    <span
+      className={cn(PILL, good ? PILL_TONES.good : PILL_TONES.warn)}
+      data-ocid="defi.accept.market"
+    >
+      {good ? "+" : "−"}
+      {fmtAmount(good ? gain : -gain, asset)} {asset} vs ICPSwap
+    </span>
+  );
+}
+
+/** A number that counts up from zero to its value once, after it appears. */
+function useCountUp(value: bigint): bigint {
+  const [start] = useState(() => Date.now());
+  const [now, setNow] = useState(() => Date.now());
+  const running = now - start < COUNT_MS;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => setNow(Date.now()), 30);
+    return () => clearInterval(t);
+  }, [running]);
+  if (!running) return value;
+  const x = Math.max(now - start, 0) / COUNT_MS;
+  const eased = 1 - (1 - x) ** 3;
+  return (value * BigInt(Math.round(eased * 1000))) / 1000n;
+}
+
 /** The end of a trade, followed live until the escrow reaches the wallet of the person. */
 function Result({
   id,
   first,
-  received,
+  net,
   asset,
+  gain,
   onClose,
 }: {
   id: bigint;
   first: StatusView;
-  received: string;
-  asset: string;
+  net: bigint;
+  asset: Asset;
+  gain: bigint | null;
   onClose: () => void;
 }) {
   const [slow, setSlow] = useState(false);
@@ -319,68 +358,115 @@ function Result({
   const finished = reopened || kind === "Completed" || kind === "NeedsReview";
   const waiting = !finished && !slow;
 
+  if (!reopened && kind === "Completed") {
+    return <Received net={net} asset={asset} gain={gain} onClose={onClose} />;
+  }
+
   const view = reopened
     ? {
-        tone: "warn" as const,
         chip: "Not paid",
         text: "The payment was not made.",
         note: "The offer is open again.",
       }
-    : kind === "Completed"
+    : kind === "Paid"
       ? {
-          tone: "good" as const,
-          chip: "Received",
-          text: `You received ${received}.`,
-          note: "It is in your wallet.",
+          chip: "Releasing",
+          text: "Your payment was sent.",
+          note: `The ${asset} is on its way to your wallet.`,
         }
-      : kind === "Paid"
+      : kind === "NeedsReview"
         ? {
-            tone: "warn" as const,
-            chip: "Releasing",
-            text: "Your payment was sent.",
-            note: `The ${asset} is on its way to your wallet.`,
+            chip: "Under review",
+            text: "The payment is not confirmed yet.",
+            note: statusInfo(status).help,
           }
-        : kind === "NeedsReview"
-          ? {
-              tone: "warn" as const,
-              chip: "Under review",
-              text: "The payment is not confirmed yet.",
-              note: statusInfo(status).help,
-            }
-          : {
-              tone: "warn" as const,
-              chip: "Pending",
-              text: "The payment is not confirmed yet.",
-              note: "The desk keeps retrying until the ledger answers. Nothing is lost or paid twice.",
-            };
+        : {
+            chip: "Pending",
+            text: "The payment is not confirmed yet.",
+            note: "The desk keeps retrying until the ledger answers. Nothing is lost or paid twice.",
+          };
 
   return (
     <div className="flex flex-col gap-4">
-      <p className="flex items-center gap-2 text-sm" aria-live="polite">
-        <Chip tone={view.tone}>
-          {waiting ? (
+      <p className="flex items-center gap-2 text-[15px]" aria-live="polite">
+        <Chip tone="warn">
+          {waiting && (
             <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
-          ) : (
-            kind === "Completed" && (
-              <Check className="size-3" aria-hidden="true" />
-            )
           )}{" "}
           {view.chip}
         </Chip>
         <span>{view.text}</span>
       </p>
-      <p className={cn("text-xs", inkMid)}>
+      <p className={cn("text-sm", inkMid)}>
         {view.note}
         {slow && !finished
           ? " It is taking longer than usual and is retried automatically. You can follow it in My offers."
           : ""}
       </p>
-      <Button onClick={onClose}>Close</Button>
+      <Button className="h-14 text-base" onClick={onClose}>
+        Close
+      </Button>
     </div>
   );
 }
 
-/** What to say about the price of the offer compared with ICPSwap. */
+/** A completed trade: what reached the wallet, with a short entrance. */
+function Received({
+  net,
+  asset,
+  gain,
+  onClose,
+}: {
+  net: bigint;
+  asset: Asset;
+  gain: bigint | null;
+  onClose: () => void;
+}) {
+  const shown = useCountUp(net);
+  const rise = "animate-in fade-in slide-in-from-bottom-2 fill-mode-both";
+  return (
+    <div
+      className="flex flex-col items-center gap-3 py-1 text-center"
+      aria-live="polite"
+    >
+      <span className="flex size-20 items-center justify-center rounded-full bg-[var(--term-green)] text-white animate-in zoom-in-50 fade-in duration-500 fill-mode-both">
+        <Check className="size-10" strokeWidth={3} aria-hidden="true" />
+      </span>
+      <span className={cn("text-[15px] delay-200", inkMid, rise)}>
+        You received
+      </span>
+      <span
+        className={cn(
+          "font-mono text-3xl font-semibold leading-tight delay-300",
+          rise,
+        )}
+      >
+        {fmtAmount(shown, asset)} {asset}
+      </span>
+      {gain !== null && (
+        <span
+          className={cn(
+            PILL,
+            "self-center delay-[400ms]",
+            gain >= 0n ? PILL_TONES.good : PILL_TONES.warn,
+            rise,
+          )}
+        >
+          {gain >= 0n ? "+" : "−"}
+          {fmtAmount(gain >= 0n ? gain : -gain, asset)} {asset} vs ICPSwap
+        </span>
+      )}
+      <span className={cn("text-sm delay-500", inkMid, rise)}>
+        It is in your wallet.
+      </span>
+      <Button className="mt-2 h-14 w-full text-base" onClick={onClose}>
+        Close
+      </Button>
+    </div>
+  );
+}
+
+/** Whether the price of the offer needs an explicit confirmation, compared with ICPSwap. */
 export function marketCheck(
   delta: number | null,
   swapOut: bigint | null,
@@ -388,22 +474,10 @@ export function marketCheck(
 ): { note: string; confirm: boolean } {
   if (loading) return { note: "", confirm: false };
   if (swapOut === null || delta === null) {
-    return {
-      note: "There is no ICPSwap price to compare this offer with right now.",
-      confirm: true,
-    };
+    return { note: "no-price", confirm: true };
   }
   if (delta < -20) {
-    return {
-      note: `This offer gives ${Math.abs(delta).toFixed(1)}% less than swapping the same amount on ICPSwap.`,
-      confirm: true,
-    };
-  }
-  if (delta < -5) {
-    return {
-      note: `This offer gives ${Math.abs(delta).toFixed(1)}% less than swapping the same amount on ICPSwap.`,
-      confirm: false,
-    };
+    return { note: `worse:${delta.toFixed(1)}`, confirm: true };
   }
   return { note: "", confirm: false };
 }
@@ -416,8 +490,8 @@ function Row({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <dt className={cn("font-mono text-[11px]", inkFaint)}>{label}</dt>
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className={inkMid}>{label}</dt>
       <dd className="font-mono">{children}</dd>
     </div>
   );
