@@ -28,7 +28,7 @@ const STEPS = [
   },
   {
     title: "The buyer pays the seller directly",
-    text: "The payment goes straight from buyer to seller. It never sits in the escrow.",
+    text: "The payment goes straight from buyer to seller. It never sits in the escrow. While it runs, the offer is locked and cannot be cancelled.",
   },
   {
     title: "The escrow releases to the buyer",
@@ -81,7 +81,7 @@ export default function DefiPage() {
 
   const takeButton = (o: OfferView) => (
     <Button
-      size="sm"
+      className="h-9 min-w-16"
       disabled={closed}
       onClick={() => (isAuthenticated ? setAccepting(o) : login())}
       data-ocid="defi.offer.take"
@@ -110,8 +110,10 @@ export default function DefiPage() {
           tag="DeFi"
           tagIcon={ArrowLeftRight}
           title="DeFi"
-          description="Trade GOLDAO and ICP directly with other holders. Fixed price, no price impact, funds in escrow."
-        />
+          description="Trade GOLDAO and ICP with other holders."
+        >
+          <DefiKpis />
+        </PageHeader>
       </div>
 
       {notice && (
@@ -123,8 +125,6 @@ export default function DefiPage() {
           <span>{notice}</span>
         </output>
       )}
-
-      <DefiKpis />
 
       <Tabs defaultValue="market" className="gap-3">
         <div className="flex items-center justify-between gap-3">
