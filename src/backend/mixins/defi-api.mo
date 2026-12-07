@@ -1,4 +1,5 @@
 import Map "mo:core/Map";
+import Set "mo:core/Set";
 import Nat "mo:core/Nat";
 import Int "mo:core/Int";
 import Principal "mo:core/Principal";
@@ -22,6 +23,10 @@ mixin (
   // In memory only. A lock keeps two calls from sending the same ledger call at the same time.
   // A lock older than LOCK_STALE_NS is ignored, so a lost lock never blocks an offer.
   transient let dLocks = Map.empty<Nat, Int>();
+
+  // In memory only. Completed trades whose swap fee is still in their escrow, so their record is not
+  // pruned before an admin sends the fee. Send any pending fee before an upgrade: the set starts empty.
+  transient let dFeePending = Set.empty<Nat>();
 
   // Outcome of one ledger call.
   type DAnswer = { #done : Nat; #refused : Text; #badFee; #tooOld; #noAnswer };
@@ -304,12 +309,14 @@ mixin (
     let answer = dClassify(await* DefiLedger.transfer(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.swapFeeArgs(o, Defi.stampOf(Time.now()))));
     switch (answer) {
       case (#done(block)) {
+        dFeePending.remove(o.id);
         dLog(o.id, Principal.fromText(Cfg.TREASURY), "swap_fee", "The swap fee was sent to the treasury in block " # block.toText() # ".");
         true;
       };
-      case (#badFee) { dBadFee(o.id, "swap fee"); false };
+      case (#badFee) { dFeePending.add(o.id); dBadFee(o.id, "swap fee"); false };
       case (_) {
-        dEvent(o.id, #warning, "swap_fee_pending", "The swap fee is still in the escrow. An admin can send it to the treasury.");
+        dFeePending.add(o.id);
+        dEvent(o.id, #critical, "swap_fee_pending", "The swap fee is still in the escrow. An admin can send it to the treasury.");
         false;
       };
     };
@@ -366,7 +373,7 @@ mixin (
     if (dPaymentPending(caller)) return #err(Defi.PENDING_TEXT);
     // The maker must be able to fund the escrow before the offer takes a place on the desk.
     switch (await* dMakerCanFund<system>(caller, side, sellAmount)) { case (?e) return #err(e); case null {} };
-    Defi.prune(defiState);
+    Defi.prune(defiState, dFeePending);
     await* dReclaim(caller);
     switch (dClosedReason<system>()) { case (?r) return #err(r); case null {} };
     if (dPaymentPending(caller)) return #err(Defi.PENDING_TEXT);
@@ -619,7 +626,10 @@ mixin (
         case (?b) b;
         case null return #err("The ledger did not answer.");
       };
-      if (bal < c) return #err("The swap fee was already sent.");
+      if (bal < c) {
+        dFeePending.remove(id);
+        return #err("The swap fee was already sent.");
+      };
       if (await* dSwapFee(o)) #ok else #err("The ledger did not send it. Try again.");
     } finally { dUnlock(id) };
   };
