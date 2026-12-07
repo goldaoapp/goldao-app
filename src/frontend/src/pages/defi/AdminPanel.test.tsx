@@ -186,6 +186,38 @@ describe("AdminPanel", () => {
     await waitFor(() => expect(actions.resolve).toHaveBeenCalledWith(9n, null));
   });
 
+  it("keeps the confirmation open with a progress bar until the return ends", async () => {
+    let finish: () => void = () => {};
+    actions.refund.mockImplementationOnce(
+      () =>
+        new Promise<void>((r) => {
+          finish = r;
+        }),
+    );
+    render(<AdminPanel />);
+    fireEvent.change(screen.getByLabelText("Number of the offer to return"), {
+      target: { value: "42" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Return to maker" }));
+    fireEvent.click(screen.getByRole("button", { name: /confirm/i }));
+    await waitFor(() =>
+      expect(
+        screen.getByText("Returning the escrow to the maker"),
+      ).toBeTruthy(),
+    );
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /confirm/i })).toBeNull();
+    finish();
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Returning the escrow to the maker"),
+      ).toBeNull(),
+    );
+    expect(
+      screen.getByText("The offer was returned to its maker."),
+    ).toBeTruthy();
+  });
+
   it("returns an open offer to its maker after confirming", async () => {
     render(<AdminPanel />);
     const input = screen.getByLabelText("Number of the offer to return");
