@@ -1,5 +1,11 @@
 import { Principal } from "@icp-sdk/core/principal";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const E8S = 100_000_000n;
@@ -45,6 +51,22 @@ describe("WalletTab", () => {
     expect(screen.getByText(/1,089 GOLDAO in your offers/)).toBeTruthy();
     expect(screen.getByText("Nothing locked")).toBeTruthy();
     expect(screen.getByText(ME)).toBeTruthy();
+  });
+
+  it("shows the full address above the balances and copies it", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(<WalletTab />);
+    const address = screen.getByText(ME);
+    const balance = screen.getByText("12,450");
+    expect(
+      address.compareDocumentPosition(balance) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText("Receive GOLDAO and ICP")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy address" }));
+    expect(writeText).toHaveBeenCalledWith(ME);
+    await waitFor(() => expect(screen.getByText("Copied")).toBeTruthy());
   });
 
   it("opens the send panel with the token of the card", () => {
