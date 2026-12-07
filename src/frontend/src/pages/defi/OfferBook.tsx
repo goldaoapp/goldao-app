@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { ArrowLeftRight } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { type OfferView, Side } from "../../backend";
-import { DeltaChip } from "./DefiBits";
+import { DeltaChip, TOKEN_TEXT } from "./DefiBits";
 import OfferList, { type BookView, deltaOf, fmtBookIcp } from "./OfferList";
 import {
   useDefiConfig,
@@ -26,10 +26,39 @@ import {
 } from "./useDefi";
 
 const VIEWS: Array<{ id: BookView; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "bids", label: "Buy" },
-  { id: "asks", label: "Sell" },
+  { id: "all", label: "Show all offers" },
+  { id: "bids", label: "Show only buy offers" },
+  { id: "asks", label: "Show only sell offers" },
 ];
+
+const RED = "oklch(var(--destructive))";
+const GREEN = "var(--term-green)";
+
+/** Small bars in the colors of the book: sell offers red, buy offers green. */
+function ViewIcon({ view }: { view: BookView }) {
+  const rows =
+    view === "all"
+      ? [RED, RED, GREEN, GREEN]
+      : view === "bids"
+        ? [GREEN, GREEN, GREEN, GREEN]
+        : [RED, RED, RED, RED];
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      {rows.map((c, i) => (
+        <rect
+          // biome-ignore lint/suspicious/noArrayIndexKey: fixed drawing
+          key={i}
+          x={i % 2 === 0 ? 1 : 4}
+          y={1.5 + i * 3.5}
+          width={i % 2 === 0 ? 14 : 11}
+          height="2.2"
+          rx="1"
+          fill={c}
+        />
+      ))}
+    </svg>
+  );
+}
 
 type Best = { o: OfferView; delta: number; swapOut: bigint };
 
@@ -119,23 +148,20 @@ export default function OfferBook({
                 type="button"
                 onClick={() => setView(v.id)}
                 aria-pressed={view === v.id}
+                aria-label={v.label}
+                title={v.label}
                 data-ocid={`defi.book.view.${v.id}`}
                 className={cn(
-                  "h-9 rounded-md px-4 text-sm transition-colors",
+                  "flex size-9 items-center justify-center rounded-md transition-colors",
                   view === v.id
-                    ? "bg-[var(--term-card)] font-semibold text-[color:var(--term-ink)] shadow-sm"
-                    : "text-[color:var(--term-ink-mid)] hover:text-[color:var(--term-ink)]",
+                    ? "bg-[var(--term-card)] shadow-sm"
+                    : "opacity-60 hover:opacity-100",
                 )}
               >
-                {v.label}
+                <ViewIcon view={v.id} />
               </button>
             ))}
           </fieldset>
-          <span
-            className={cn("hidden font-mono text-[11px] sm:inline", inkFaint)}
-          >
-            Rate in GOLDAO per ICP
-          </span>
         </div>
 
         {isLoading ? (
@@ -205,10 +231,13 @@ function BestCard({
             asset={get.asset}
           />
         </span>
-        <span className="truncate font-mono text-base font-semibold text-[color:var(--term-ink)]">
-          {amount(net, get.asset)} {get.asset}{" "}
-          <span className={cn("text-xs font-normal", inkFaint)}>
-            for {fmtAmountExact(pay.amount)} {pay.asset}
+        <span className="truncate font-mono text-base font-semibold">
+          <span className={TOKEN_TEXT[get.asset]}>
+            {amount(net, get.asset)} {get.asset}
+          </span>{" "}
+          <span className={cn("text-xs font-normal", inkFaint)}>for</span>{" "}
+          <span className={cn("text-xs font-normal", TOKEN_TEXT[pay.asset])}>
+            {fmtAmountExact(pay.amount)} {pay.asset}
           </span>
         </span>
       </div>
