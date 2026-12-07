@@ -65,15 +65,17 @@ describe("AcceptDialog", () => {
     open();
     // 100,000 GOLDAO offered: 10 GOLDAO release fee and 300 GOLDAO swap fee (0.3%) taken off.
     expect(screen.getByText("99,690 GOLDAO")).toBeTruthy();
-    expect(screen.getByText("You pay")).toBeTruthy();
-    expect(screen.getByText("260 ICP")).toBeTruthy();
+    expect(screen.getByText("You pay, at most")).toBeTruthy();
+    // The payment plus the fees of the authorization and the payment.
+    expect(screen.getByText("260.0002 ICP")).toBeTruthy();
     expect(screen.getByText("1 ICP = 384.6 GOLDAO")).toBeTruthy();
   });
 
-  it("shows the swap fee as an amount with two decimals and no percentage", () => {
+  it("shows everything taken off as one fee, with two decimals and no percentage", () => {
     open();
     expect(screen.getByText("Fee")).toBeTruthy();
-    expect(screen.getByText("300.00 GOLDAO")).toBeTruthy();
+    // 300 GOLDAO swap fee and 10 GOLDAO release fee.
+    expect(screen.getByText("310.00 GOLDAO")).toBeTruthy();
     expect(screen.queryByText(/%/)).toBeNull();
   });
 
@@ -160,10 +162,10 @@ describe("AcceptDialog", () => {
     ).toBe(true);
   });
 
-  it("shows a zero fee when the swap fee is off", () => {
+  it("shows only the release fee when the swap fee is off", () => {
     feeBps = 0n;
     open();
-    expect(screen.getByText("0.00 GOLDAO")).toBeTruthy();
+    expect(screen.getByText("10.00 GOLDAO")).toBeTruthy();
     expect(screen.getByText("99,990 GOLDAO")).toBeTruthy();
   });
 
@@ -174,7 +176,7 @@ describe("AcceptDialog", () => {
         onClose={() => {}}
       />,
     );
-    expect(screen.getByText("0.00 GOLDAO")).toBeTruthy();
+    expect(screen.getByText("10.00 GOLDAO")).toBeTruthy();
     expect(screen.getByText("990 GOLDAO")).toBeTruthy();
   });
 
