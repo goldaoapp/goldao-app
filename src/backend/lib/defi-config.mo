@@ -30,7 +30,7 @@ module {
   public let TREASURY : Text = "mkbc4-kaq3u-voc2z-j7yut-xgc3h-2gcgd-hfuzl-ss6uo-4q5q7-egfp4-qqe";
 
   public let MAX_ACTIVE_OFFERS : Nat = 500;
-  public let MAX_ACTIVE_PER_PRINCIPAL : Nat = 5;
+  public let MAX_ACTIVE_PER_PRINCIPAL : Nat = 10;
   public let MAX_RECORDS : Nat = 1_000;
   public let MAX_TRADES : Nat = 200;
   public let MAX_EVENTS : Nat = 200;
