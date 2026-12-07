@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { Check, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { Chip, TokenAmount, TokenLogo } from "./DefiBits";
+import TradeProgress from "./TradeProgress";
 import { BLOCKED_RECIPIENTS, useSendTokens } from "./useDefiWallet";
 
 type Reviewed = { asset: Asset; to: string; amount: bigint };
@@ -293,29 +294,38 @@ export default function SendDialog({
                 {stage.message}
               </p>
             )}
-            <div className="flex justify-end gap-2">
-              {stage.kind === "failed" && stage.unknown ? (
-                <Button onClick={onClose}>Close</Button>
-              ) : (
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => setStage({ kind: "form" })}
-                >
-                  Back
-                </Button>
-              )}
-              {!(stage.kind === "failed" && stage.unknown) && (
-                <Button
-                  disabled={
-                    busy || (looksLikeCanister(stage.data.to) && !understood)
-                  }
-                  onClick={() => void confirm(stage.data)}
-                >
-                  {busy ? "Sending…" : "Confirm and send"}
-                </Button>
-              )}
-            </div>
+            {busy ? (
+              <TradeProgress
+                steps={[
+                  `Sending ${fmtAmount(stage.data.amount, stage.data.asset)} ${stage.data.asset}`,
+                ]}
+                current={0}
+              />
+            ) : (
+              <div className="flex justify-end gap-2">
+                {stage.kind === "failed" && stage.unknown ? (
+                  <Button onClick={onClose}>Close</Button>
+                ) : (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setStage({ kind: "form" })}
+                  >
+                    Back
+                  </Button>
+                )}
+                {!(stage.kind === "failed" && stage.unknown) && (
+                  <Button
+                    disabled={
+                      busy || (looksLikeCanister(stage.data.to) && !understood)
+                    }
+                    onClick={() => void confirm(stage.data)}
+                  >
+                    Confirm and send
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
