@@ -57,37 +57,42 @@ afterEach(cleanup);
 
 const open = () => render(<AcceptDialog offer={offer} onClose={() => {}} />);
 
+const button = () =>
+  screen.getByRole("button", { name: "Buy GOLDAO" }) as HTMLButtonElement;
+
 describe("AcceptDialog", () => {
-  it("shows the payment, the fees and what arrives after the release fee and swap fee", () => {
+  it("shows what arrives after the release fee and swap fee, and what is paid", () => {
     open();
-    expect(screen.getByText("You pay")).toBeTruthy();
-    expect(screen.getByText("260")).toBeTruthy();
     // 100,000 GOLDAO offered: 10 GOLDAO release fee and 300 GOLDAO swap fee (0.3%) taken off.
-    expect(screen.getByText("99,690")).toBeTruthy();
-    expect(screen.getByText("Network fees, at most")).toBeTruthy();
-    expect(screen.getByText("260.0002 ICP")).toBeTruthy();
+    expect(screen.getByText("99,690 GOLDAO")).toBeTruthy();
+    expect(screen.getByText("You pay")).toBeTruthy();
+    expect(screen.getByText("260 ICP")).toBeTruthy();
+    expect(screen.getByText("1 ICP = 384.6 GOLDAO")).toBeTruthy();
   });
 
-  it("breaks the wallet total into payment and network fees", () => {
+  it("shows the swap fee as an amount with two decimals and no percentage", () => {
     open();
-    expect(screen.getByText("Taken from your wallet, at most")).toBeTruthy();
-    expect(screen.getByText("(260 + 0.0002 fees)")).toBeTruthy();
+    expect(screen.getByText("Fee")).toBeTruthy();
+    expect(screen.getByText("300.00 GOLDAO")).toBeTruthy();
+    expect(screen.queryByText(/%/)).toBeNull();
   });
 
-  it("warns when the offer is clearly worse than ICPSwap, without blocking", () => {
+  it("shows how much more the offer gives than ICPSwap", () => {
+    open();
+    expect(screen.getByText(/^\+6,189\.\d\d GOLDAO vs ICPSwap$/)).toBeTruthy();
+  });
+
+  it("shows how much less the offer gives than ICPSwap, without blocking", () => {
     quote = 110_000n * 100_000_000n;
     open();
-    expect(screen.getByText(/less than swapping the same amount/)).toBeTruthy();
+    expect(screen.getByText(/^−10,310\.\d\d GOLDAO vs ICPSwap$/)).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(button().disabled).toBe(false);
   });
 
   it("asks for an explicit confirmation when the offer is far worse than ICPSwap", () => {
     quote = 135_000n * 100_000_000n;
     open();
-    const button = () =>
-      screen.getByRole("button", {
-        name: "Confirm and pay",
-      }) as HTMLButtonElement;
     expect(button().disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox"));
     expect(button().disabled).toBe(false);
@@ -96,15 +101,10 @@ describe("AcceptDialog", () => {
   it("needs a new tick when a price arrives after the missing price was accepted", () => {
     quote = null;
     const view = open();
-    const button = () =>
-      screen.getByRole("button", {
-        name: "Confirm and pay",
-      }) as HTMLButtonElement;
     fireEvent.click(screen.getByRole("checkbox"));
     expect(button().disabled).toBe(false);
     quote = 135_000n * 100_000_000n;
     view.rerender(<AcceptDialog offer={offer} onClose={() => {}} />);
-    expect(screen.getByText(/less than swapping the same amount/)).toBeTruthy();
     expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(
       false,
     );
@@ -116,19 +116,13 @@ describe("AcceptDialog", () => {
     configError = true;
     open();
     expect(screen.getByText("Not available, retrying")).toBeTruthy();
-    expect(
-      (
-        screen.getByRole("button", {
-          name: "Confirm and pay",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    expect(button().disabled).toBe(true);
   });
 
   it("asks for an explicit confirmation when there is no market price", () => {
     quote = null;
     open();
-    expect(screen.getByText(/no ICPSwap price/)).toBeTruthy();
+    expect(screen.getByText("No ICPSwap price")).toBeTruthy();
     expect(screen.getByRole("checkbox")).toBeTruthy();
   });
 
@@ -141,11 +135,11 @@ describe("AcceptDialog", () => {
       await act(async () => {
         vi.advanceTimersByTime(4_900);
       });
-      expect(screen.queryByText(/no ICPSwap price/)).toBeNull();
+      expect(screen.queryByText("No ICPSwap price")).toBeNull();
       await act(async () => {
         vi.advanceTimersByTime(200);
       });
-      expect(screen.getByText(/no ICPSwap price/)).toBeTruthy();
+      expect(screen.getByText("No ICPSwap price")).toBeTruthy();
       expect(screen.getByRole("checkbox")).toBeTruthy();
     } finally {
       vi.useRealTimers();
@@ -155,6 +149,8 @@ describe("AcceptDialog", () => {
   it("waits for the market price before allowing the payment, and says so", () => {
     quoteLoading = true;
     open();
+    const waiting = screen.getAllByText("Comparing with ICPSwap…");
+    expect(waiting.length).toBe(2);
     expect(
       (
         screen.getByRole("button", {
@@ -164,17 +160,11 @@ describe("AcceptDialog", () => {
     ).toBe(true);
   });
 
-  it("shows the swap fee with its amount", () => {
-    open();
-    expect(screen.getByText("Swap fee")).toBeTruthy();
-    expect(screen.getByText("0.3% · 300 GOLDAO")).toBeTruthy();
-  });
-
-  it("shows the swap fee as waived when it is zero", () => {
+  it("shows a zero fee when the swap fee is off", () => {
     feeBps = 0n;
     open();
-    expect(screen.getByText("Waived")).toBeTruthy();
-    expect(screen.getByText("99,990")).toBeTruthy();
+    expect(screen.getByText("0.00 GOLDAO")).toBeTruthy();
+    expect(screen.getByText("99,990 GOLDAO")).toBeTruthy();
   });
 
   it("waives the swap fee when it would not cover the ledger fee", () => {
@@ -184,33 +174,31 @@ describe("AcceptDialog", () => {
         onClose={() => {}}
       />,
     );
-    expect(screen.getByText("0.3% · waived on this trade")).toBeTruthy();
-    expect(screen.getByText("990")).toBeTruthy();
+    expect(screen.getByText("0.00 GOLDAO")).toBeTruthy();
+    expect(screen.getByText("990 GOLDAO")).toBeTruthy();
   });
 
   it("keeps the button disabled until the swap fee is known", () => {
     feeBps = undefined;
     open();
-    expect(
-      (
-        screen.getByRole("button", {
-          name: "Confirm and pay",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    expect(button().disabled).toBe(true);
   });
 
   it("blocks the button when the wallet cannot cover the payment and a fee", () => {
     balances = { GOLDAO: 0n, ICP: 100n * E8S };
     open();
     expect(screen.getByRole("alert").textContent).toContain("Not enough ICP");
-    expect(
-      (
-        screen.getByRole("button", {
-          name: "Confirm and pay",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    expect(button().disabled).toBe(true);
+  });
+
+  it("shows the progress while paying, without the buttons", async () => {
+    accept.mockReturnValue(new Promise(() => {}));
+    open();
+    fireEvent.click(button());
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(screen.getByText("Checking the offer")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Buy GOLDAO" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
   it("sends exactly the offer the person saw and ends with a clear result", async () => {
@@ -219,11 +207,10 @@ describe("AcceptDialog", () => {
       status: { __kind__: "Completed" },
     });
     open();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
-    await waitFor(() =>
-      expect(screen.getByText("You received 99,690 GOLDAO.")).toBeTruthy(),
-    );
-    expect(screen.getByText("Received")).toBeTruthy();
+    fireEvent.click(button());
+    await waitFor(() => expect(screen.getByText("You received")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("99,690 GOLDAO")).toBeTruthy());
+    expect(screen.getByText("It is in your wallet.")).toBeTruthy();
     expect(accept).toHaveBeenCalledTimes(1);
     expect(accept.mock.calls[0][0]).toEqual({
       id: 41n,
@@ -241,15 +228,13 @@ describe("AcceptDialog", () => {
       message: "This offer changed. Review it again.",
     });
     open();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    fireEvent.click(button());
     await waitFor(() =>
       expect(
         screen.getByText("This offer changed. Review it again."),
       ).toBeTruthy(),
     );
-    expect(
-      screen.getByRole("button", { name: "Confirm and pay" }),
-    ).toBeTruthy();
+    expect(button()).toBeTruthy();
   });
 
   it("offers only Close when the result of the payment is not known", async () => {
@@ -259,15 +244,13 @@ describe("AcceptDialog", () => {
       message: "The result could not be confirmed.",
     });
     open();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    fireEvent.click(button());
     await waitFor(() =>
       expect(
         screen.getByText("The result could not be confirmed."),
       ).toBeTruthy(),
     );
-    expect(
-      screen.queryByRole("button", { name: "Confirm and pay" }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Buy GOLDAO" })).toBeNull();
     expect(
       screen.getAllByRole("button", { name: "Close" }).length,
     ).toBeGreaterThan(0);
@@ -279,13 +262,14 @@ describe("AcceptDialog", () => {
       status: { __kind__: "Locked", Locked: null },
     });
     open();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    fireEvent.click(button());
     await waitFor(() =>
       expect(
         screen.getByText("The payment is not confirmed yet."),
       ).toBeTruthy(),
     );
     expect(screen.queryByText("Your payment was sent.")).toBeNull();
+    expect(screen.queryByText("You received")).toBeNull();
   });
 
   it("follows the trade after the payment until the tokens arrive", async () => {
@@ -294,14 +278,15 @@ describe("AcceptDialog", () => {
       status: { __kind__: "Paid", Paid: null },
     });
     const view = open();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    fireEvent.click(button());
     await waitFor(() =>
       expect(screen.getByText("Your payment was sent.")).toBeTruthy(),
     );
     expect(screen.getByText("Releasing")).toBeTruthy();
     watched = { __kind__: "Completed" } as unknown as StatusView;
     view.rerender(<AcceptDialog offer={offer} onClose={() => {}} />);
-    expect(screen.getByText("You received 99,690 GOLDAO.")).toBeTruthy();
+    expect(screen.getByText("You received")).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("99,690 GOLDAO")).toBeTruthy());
   });
 
   it("does not warn about the balance while paying or after paying", async () => {
@@ -312,7 +297,7 @@ describe("AcceptDialog", () => {
       }),
     );
     const view = open();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and pay" }));
+    fireEvent.click(button());
     // The payment already left the wallet: the new balance no longer covers this offer.
     balances = { GOLDAO: 0n, ICP: 1n * E8S };
     view.rerender(<AcceptDialog offer={offer} onClose={() => {}} />);
@@ -321,6 +306,6 @@ describe("AcceptDialog", () => {
       finish({ ok: true, status: { __kind__: "Completed", Completed: null } });
     });
     expect(screen.queryByText(/Not enough ICP/)).toBeNull();
-    expect(screen.getByText("Received")).toBeTruthy();
+    expect(screen.getByText("You received")).toBeTruthy();
   });
 });
