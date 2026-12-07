@@ -6,7 +6,6 @@ import {
   fmtRate,
   goldaoIcp,
   isTradable,
-  netRateOf,
   rateOf,
   takerLegs,
   takerReceives,
@@ -53,10 +52,8 @@ const BID_ROW = "bg-[var(--term-green-bg)]";
 
 type Row = {
   o: OfferView;
-  /** What the taker really gets or pays per ICP, all fees counted. */
+  /** The price of the offer in GOLDAO per ICP, before fees. */
   rate: number;
-  /** The price of the offer before fees. */
-  gross: number;
   goldao: bigint;
   icp: bigint;
   delta: number | null;
@@ -112,8 +109,8 @@ export default function OfferList({
   lastRate = null,
   swapRate = null,
 }: Props) {
-  // Each side is ordered by what the taker really gets: the most GOLDAO per ICP first for offers
-  // that sell GOLDAO, the fewest GOLDAO per ICP first for offers that buy it.
+  // Each side is ordered by the offer price: the most GOLDAO per ICP first for offers that sell
+  // GOLDAO, the fewest GOLDAO per ICP first for offers that buy it.
   const rows = (
     list: OfferView[],
     quotes: Array<bigint | null>,
@@ -123,18 +120,17 @@ export default function OfferList({
       .map((o, i) => ({
         o,
         quote: quotes[i] ?? null,
-        net: netRateOf(o, SEND_FEE, swapFeeBps),
+        rate: rateOf(o),
       }))
-      .sort((a, b) => (isAsk ? b.net - a.net : a.net - b.net));
+      .sort((a, b) => (isAsk ? b.rate - a.rate : a.rate - b.rate));
     const shown =
       view === "all" && limit !== undefined ? sorted.slice(0, limit) : sorted;
-    return shown.map(({ o, quote, net }) => {
+    return shown.map(({ o, quote, rate }) => {
       const { get } = takerLegs(o);
       const { goldao, icp } = goldaoIcp(o);
       return {
         o,
-        rate: net,
-        gross: rateOf(o),
+        rate,
         goldao,
         icp,
         delta: deltaOf(o, quote, swapFeeBps),
@@ -172,7 +168,6 @@ export default function OfferList({
               "text-[13px] font-semibold",
               isAsk ? "text-destructive" : "text-[color:var(--term-green)]",
             )}
-            title={`Offer price ${fmtRate(r.gross)} before fees`}
           >
             {fmtRate(r.rate)}
           </span>
