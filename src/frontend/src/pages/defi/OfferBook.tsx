@@ -220,7 +220,7 @@ function BestCard({
   const amount = (value: bigint, asset: string) =>
     asset === "ICP" ? fmtBookIcp(value) : fmtAmount(value, "GOLDAO");
   return (
-    <div className="flex items-center gap-3 rounded-xl border border-[color:var(--term-border)] bg-[var(--term-gold-soft)] py-3 pl-4 pr-3">
+    <div className="flex items-center gap-3 rounded-xl border border-[color:color-mix(in_srgb,var(--term-gold)_35%,transparent)] bg-[var(--term-card)] py-3 pl-4 pr-3">
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-2 text-xs font-semibold text-[color:var(--term-gold)]">
           {title}
