@@ -126,7 +126,7 @@ vi.mock("./useDefiWallet", () => ({
 }));
 vi.mock("./CreateOfferDialog", () => ({
   default: ({ open }: { open: boolean }) =>
-    open ? <div role="dialog">Create offer dialog</div> : null,
+    open ? <p>Create offer dialog</p> : null,
 }));
 vi.mock("./WalletTab", () => ({ default: () => null }));
 vi.mock("./TradeHistory", () => ({ default: () => null }));
