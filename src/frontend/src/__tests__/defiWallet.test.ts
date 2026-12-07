@@ -109,13 +109,21 @@ function offer(over: Partial<OfferView>): OfferView {
 }
 
 describe("lockedInOffers", () => {
-  it("adds up what is in escrow for own offers only", () => {
+  it("adds up what is in escrow for own offers only, not once the buyer has paid", () => {
     const other = Principal.fromText("aaaaa-aa");
     const r = lockedInOffers(
       [
         offer({ id: 1n }),
         offer({ id: 2n, side: "sellIcp" as Side, sellAmount: 2n * E8S }),
         offer({ id: 3n, status: { __kind__: "Paid", Paid: null } }),
+        offer({
+          id: 7n,
+          status: { __kind__: "NeedsReview", NeedsReview: "payout" as never },
+        }),
+        offer({
+          id: 8n,
+          status: { __kind__: "NeedsReview", NeedsReview: "ask" as never },
+        }),
         offer({
           id: 4n,
           status: {
@@ -136,7 +144,7 @@ describe("lockedInOffers", () => {
     );
     expect(r.total.GOLDAO).toBe(2000n * E8S);
     expect(r.total.ICP).toBe(2n * E8S);
-    expect(r.items.map((i) => i.id)).toEqual([1n, 2n, 3n]);
+    expect(r.items.map((i) => i.id)).toEqual([1n, 2n, 8n]);
   });
   it("is empty when signed out", () => {
     expect(lockedInOffers([offer({})], null).items).toEqual([]);
