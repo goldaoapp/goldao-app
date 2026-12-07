@@ -30,7 +30,7 @@ describe("useOpenOffers", () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
-    const book = renderHook(() => useOpenOffers("sellGoldao" as never, 10), {
+    const book = renderHook(() => useOpenOffers("sellGoldao" as never), {
       wrapper,
     });
     await waitFor(() => expect(book.result.current.offers.length).toBe(1));
@@ -55,7 +55,7 @@ describe("useOpenOffers", () => {
     const wrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     );
-    const book = renderHook(() => useOpenOffers("sellIcp" as never, 10), {
+    const book = renderHook(() => useOpenOffers("sellIcp" as never), {
       wrapper,
     });
     await waitFor(() => expect(book.result.current.isError).toBe(true));
