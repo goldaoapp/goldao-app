@@ -68,7 +68,7 @@ describe("AcceptDialog", () => {
     expect(screen.getByText("You pay, at most")).toBeTruthy();
     // The payment plus the fees of the authorization and the payment.
     expect(screen.getByText("260.0002 ICP")).toBeTruthy();
-    expect(screen.getByText("1 ICP = 384.6 GOLDAO")).toBeTruthy();
+    expect(screen.queryByText(/1 ICP =/)).toBeNull();
   });
 
   it("shows the offer number in the title", () => {
