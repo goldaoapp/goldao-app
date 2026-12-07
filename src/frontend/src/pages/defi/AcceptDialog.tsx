@@ -163,7 +163,12 @@ function Body({
       onEscapeKeyDown={(e) => busy && e.preventDefault()}
     >
       <DialogHeader>
-        <DialogTitle className="text-xl">{title}</DialogTitle>
+        <DialogTitle className="text-xl">
+          <span className="text-[color:var(--term-ink-faint)]">
+            #{seen.id.toString()}
+          </span>{" "}
+          {title}
+        </DialogTitle>
         <DialogDescription className="sr-only">
           Review and confirm this trade.
         </DialogDescription>
