@@ -11,6 +11,7 @@ import {
   fmtAmount,
   fmtAmountExact,
   fmtBps,
+  fmtFee,
   fmtMore,
   fmtRate,
   icpBlockUrl,
@@ -232,6 +233,10 @@ describe("swap fee", () => {
     expect(takerReceives(5000n * E8S, GOLDAO_FEE, 0n)).toBe(4990n * E8S);
   });
   it("formats basis points as a percentage", () => {
+    expect(fmtFee(1_000_000_000n, "GOLDAO")).toBe("10.00");
+    expect(fmtFee(31_000_000_000n, "GOLDAO")).toBe("310.00");
+    expect(fmtFee(760_000n, "ICP")).toBe("0.0076");
+    expect(fmtFee(1_460_000n, "ICP")).toBe("0.0146");
     expect(fmtBps(30n)).toBe("0.3%");
     expect(fmtBps(25n)).toBe("0.25%");
     expect(fmtBps(100n)).toBe("1%");
