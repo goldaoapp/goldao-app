@@ -71,6 +71,13 @@ describe("AcceptDialog", () => {
     expect(screen.getByText("1 ICP = 384.6 GOLDAO")).toBeTruthy();
   });
 
+  it("shows the offer number in the title", () => {
+    open();
+    expect(
+      screen.getByRole("heading", { name: "#41 Buy GOLDAO" }),
+    ).toBeTruthy();
+  });
+
   it("shows everything taken off as one fee, with two decimals and no percentage", () => {
     open();
     expect(screen.getByText("Fee")).toBeTruthy();
