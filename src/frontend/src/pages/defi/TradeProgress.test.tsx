@@ -31,6 +31,12 @@ describe("TradeProgress", () => {
     expect(screen.getByText("2 of 3")).toBeTruthy();
   });
 
+  it("hides the step count when there is only one step", () => {
+    render(<TradeProgress steps={["Sending 1 ICP"]} current={0} />);
+    expect(screen.getByText("Sending 1 ICP")).toBeTruthy();
+    expect(screen.queryByText("1 of 1")).toBeNull();
+  });
+
   it("does not reach the end before the last step is done", () => {
     vi.useFakeTimers();
     render(<TradeProgress steps={STEPS} current={0} />);
