@@ -91,6 +91,28 @@ const LOGOS: Record<Asset, string> = {
   ICP: "/logos/icp.png",
 };
 
+/** The logo of a token, round, at the given size in pixels. */
+export function TokenLogo({
+  asset,
+  size = 16,
+  className,
+}: {
+  asset: Asset;
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <img
+      src={LOGOS[asset]}
+      alt=""
+      width={size}
+      height={size}
+      style={{ width: size, height: size }}
+      className={cn("shrink-0 rounded-full", className)}
+    />
+  );
+}
+
 export function TokenAmount({
   asset,
   amount,
