@@ -157,7 +157,7 @@ function Body({
 
   return (
     <DialogContent
-      className="max-w-md"
+      className="max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto overflow-x-hidden sm:max-w-md"
       showCloseButton={!busy}
       onInteractOutside={(e) => busy && e.preventDefault()}
       onEscapeKeyDown={(e) => busy && e.preventDefault()}
@@ -178,7 +178,7 @@ function Body({
         <div className="flex flex-col gap-5">
           <div className="flex flex-col gap-3 rounded-2xl border border-[color:var(--term-border-faint)] bg-[var(--term-alt)] p-5">
             <span className={cn("text-sm", inkMid)}>You get</span>
-            <span className="font-mono text-3xl font-semibold leading-tight">
+            <span className="font-mono text-2xl font-semibold leading-tight sm:text-3xl">
               {fmtAmount(net, get.asset)} {get.asset}
             </span>
             <GainPill gain={gain} asset={get.asset} loading={quoteLoading} />
