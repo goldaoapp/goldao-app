@@ -98,9 +98,10 @@ describe("OfferList", () => {
     expect(within(table()).getByText("Last trade")).toBeTruthy();
   });
 
-  it("shows ICP with two decimals and plain column names", () => {
+  it("shows ICP with two decimals and plain column names, each token in its own color", () => {
     book({ asks: [ask({ askAmount: 1_999_970_000n })] });
-    expect(within(table()).getByText("19.99")).toBeTruthy();
+    expect(within(table()).getByText("19.99").className).toContain("#6d4fb0");
+    expect(within(table()).getByText("100,000").className).toContain("#94690f");
     expect(within(table()).getByText("GOLDAO")).toBeTruthy();
     expect(within(table()).getByText("ICP")).toBeTruthy();
   });
