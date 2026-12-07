@@ -1,12 +1,20 @@
 import { EmptyState } from "@/components/common";
-import { CopyField } from "@/components/common/CopyField";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import { type Asset, fmtAmount } from "@/lib/defi-format";
 import { lockedInOffers } from "@/lib/defi-wallet";
 import { inkFaint, inkMid, panel } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
-import { Lock, LogIn, Send, Wallet } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Download,
+  Info,
+  Lock,
+  LogIn,
+  Send,
+  Wallet,
+} from "lucide-react";
 import { useState } from "react";
 import { TokenLogo } from "./DefiBits";
 import SendDialog from "./SendDialog";
@@ -50,6 +58,8 @@ export default function WalletTab() {
           Could not read the balances. Retrying…
         </p>
       )}
+      <ReceiveCard address={principalId} />
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {ASSETS.map((asset) => (
           <div
@@ -98,16 +108,6 @@ export default function WalletTab() {
         ))}
       </div>
 
-      <div className={cn(panel, "p-4 sm:p-5")}>
-        <CopyField
-          label="Your address for GOLDAO and ICP"
-          value={principalId}
-        />
-        <p className={cn("mt-2 text-xs", inkMid)}>
-          Only for tokens on the Internet Computer.
-        </p>
-      </div>
-
       {sendAsset && data && (
         <SendDialog
           open
@@ -117,6 +117,56 @@ export default function WalletTab() {
           initialAsset={sendAsset}
         />
       )}
+    </div>
+  );
+}
+
+/** The address to receive GOLDAO and ICP, shown in full with one large copy button. */
+function ReceiveCard({ address }: { address: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setCopied(false);
+    }
+  };
+  return (
+    <div
+      className={cn(panel, "flex flex-wrap items-center gap-4 p-4 sm:p-5")}
+      data-ocid="defi.wallet.receive"
+    >
+      <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1.5">
+        <span className="flex items-center gap-1.5 text-sm font-semibold text-[color:var(--term-gold)]">
+          <Download className="size-4" aria-hidden="true" />
+          Receive GOLDAO and ICP
+        </span>
+        <code className="break-all font-mono text-sm font-semibold text-[color:var(--term-ink)] sm:text-base">
+          {address}
+        </code>
+      </div>
+      <Button
+        variant="outline"
+        onClick={() => void copy()}
+        className={cn(
+          "h-11 w-full gap-2 border-[color:var(--term-gold)] bg-[var(--term-gold-soft)] px-5 text-[15px] sm:w-auto",
+          copied && "text-[color:var(--term-green)]",
+        )}
+        data-ocid="defi.wallet.copy"
+      >
+        {copied ? (
+          <Check className="size-4" aria-hidden="true" />
+        ) : (
+          <Copy className="size-4" aria-hidden="true" />
+        )}
+        {copied ? "Copied" : "Copy address"}
+      </Button>
+      <p className={cn("flex basis-full items-center gap-1.5 text-xs", inkMid)}>
+        <Info className="size-3.5 shrink-0" aria-hidden="true" />
+        Only for tokens on the Internet Computer.
+      </p>
     </div>
   );
 }
