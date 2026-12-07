@@ -48,9 +48,11 @@ export default function TradeProgress({
           />
           {steps[index]}
         </span>
-        <span className={cn("font-mono text-xs font-normal", inkMid)}>
-          {index + 1} of {steps.length}
-        </span>
+        {steps.length > 1 && (
+          <span className={cn("font-mono text-xs font-normal", inkMid)}>
+            {index + 1} of {steps.length}
+          </span>
+        )}
       </div>
       <Progress
         value={value}
