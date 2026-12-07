@@ -19,7 +19,8 @@ const panel =
 /* ── Page ──────────────────────────────────────────────────────────────── */
 
 export default function HomePage() {
-  const { params: liveParams, extra } = useLiveData();
+  // Home figures change slowly: refreshed every 5 minutes.
+  const { params: liveParams, extra } = useLiveData(5 * 60_000);
 
   const stats = useMemo(() => {
     const full: FairValueParams = { ...DEFAULTS, ...liveParams };
