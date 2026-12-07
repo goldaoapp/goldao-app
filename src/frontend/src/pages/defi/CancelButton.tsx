@@ -5,6 +5,7 @@ import { SEND_FEE } from "@/lib/defi-wallet";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { OfferView } from "../../backend";
+import TradeProgress from "./TradeProgress";
 import { useCancelOffer } from "./useDefiTrade";
 
 /** Cancel one of my open offers. The escrow comes back, minus the ledger fee of the transfer. */
@@ -49,6 +50,14 @@ export default function CancelButton({ offer }: { offer: OfferView }) {
             title={`Cancel offer #${offer.id}?`}
             detail={`You get back ${fmtAmount(back, sold.asset)} ${sold.asset}. The network fee of the transfer is taken from it. This cannot be undone.`}
             busy={busy}
+            progress={
+              <TradeProgress
+                steps={[
+                  `Returning ${fmtAmount(back, sold.asset)} ${sold.asset} to your wallet`,
+                ]}
+                current={0}
+              />
+            }
             onCancel={() => !busy && setAsking(false)}
             onConfirm={() => void run()}
           />,
