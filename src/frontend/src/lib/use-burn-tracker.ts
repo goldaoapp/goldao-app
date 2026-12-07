@@ -1,10 +1,11 @@
 /**
  * Real-time GOLDAO burn tracker.
  *
- * Polls icrc1_total_supply every 5 s straight from the ledger. Any drop in
- * supply is GOLDAO burned (explicit burns + the 10 GOLDAO fee of every
- * transfer/approve), so no transaction scanning is needed. The indexer is
- * only used for the "Last burn" label (explicit burn blocks).
+ * Reads icrc1_total_supply every 5 minutes straight from the ledger, only while
+ * the page is visible. Any drop in supply is GOLDAO burned (explicit burns + the
+ * 10 GOLDAO fee of every transfer/approve), so no transaction scanning is needed.
+ * The indexer is only used for the "Last burn" label, read at start and after a
+ * drop in supply.
  */
 
 import {
@@ -13,10 +14,10 @@ import {
   fetchLastBurn,
   fetchTotalSupply,
 } from "@/lib/goldao-ledger";
+import { pollWhileVisible } from "@/lib/poll-while-visible";
 import { useEffect, useRef, useState } from "react";
 
-const POLL_MS = 5_000;
-const LAST_BURN_REFRESH_MS = 60_000;
+const POLL_MS = 5 * 60_000;
 const ANIM_MS = 1_500;
 
 export interface BurnPulse {
@@ -72,8 +73,7 @@ export function useBurnTracker(): BurnTracker {
   // biome-ignore lint/correctness/useExhaustiveDependencies: mount-only polling loop
   useEffect(() => {
     let cancelled = false;
-    let pollTimer: ReturnType<typeof setTimeout> | null = null;
-    let lbTimer: ReturnType<typeof setInterval> | null = null;
+    let stopPolling: (() => void) | null = null;
     let lastSupply: number | null = null;
 
     async function refreshLastBurn() {
@@ -102,7 +102,6 @@ export function useBurnTracker(): BurnTracker {
         }
       }
       if (s !== null) lastSupply = s;
-      pollTimer = setTimeout(poll, POLL_MS);
     }
 
     async function init() {
@@ -125,16 +124,14 @@ export function useBurnTracker(): BurnTracker {
         }
       }
       if (lb) setLastBurn(lb);
-      pollTimer = setTimeout(poll, POLL_MS);
-      lbTimer = setInterval(refreshLastBurn, LAST_BURN_REFRESH_MS);
+      stopPolling = pollWhileVisible(poll, POLL_MS, Date.now());
     }
 
     void init();
 
     return () => {
       cancelled = true;
-      if (pollTimer) clearTimeout(pollTimer);
-      if (lbTimer) clearInterval(lbTimer);
+      stopPolling?.();
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
   }, []);
