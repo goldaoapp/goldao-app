@@ -59,30 +59,34 @@ const sellGoldao = () =>
   fireEvent.click(screen.getByRole("button", { name: "Sell GOLDAO" }));
 const typeSell = (v: string) =>
   fireEvent.change(screen.getByLabelText("You sell"), { target: { value: v } });
+const typeGet = (v: string) =>
+  fireEvent.change(screen.getByLabelText(/You get if it/), {
+    target: { value: v },
+  });
+const getValue = () =>
+  (screen.getByLabelText(/You get if it/) as HTMLInputElement).value;
+const rateValue = () =>
+  (screen.getByLabelText("Rate in GOLDAO per ICP") as HTMLInputElement).value;
 const typeRate = (v: string) =>
   fireEvent.change(screen.getByLabelText("Rate in GOLDAO per ICP"), {
     target: { value: v },
   });
 const publishButton = () =>
-  screen.getByRole("button", { name: "Lock and publish" }) as HTMLButtonElement;
+  screen.getByRole("button", { name: "Publish offer" }) as HTMLButtonElement;
 const settled = () =>
   waitFor(() =>
     expect(screen.queryByText("Comparing with ICPSwap…")).toBeNull(),
   );
 
 describe("CreateOfferDialog", () => {
-  it("starts on Buy GOLDAO, with the price set by rate and an expiry of 1 year", () => {
+  it("starts on Buy GOLDAO with an expiry of 1 year", () => {
     open();
     expect(
       screen
         .getByRole("button", { name: "Buy GOLDAO" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(
-      screen
-        .getByRole("button", { name: "Set rate" })
-        .getAttribute("aria-pressed"),
-    ).toBe("true");
+    expect(screen.getByLabelText("You get if it buys")).toBeTruthy();
     const labels = ["1 year", "90 days", "30 days", "7 days"];
     const buttons = labels.map((l) => screen.getByRole("button", { name: l }));
     expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
@@ -95,47 +99,43 @@ describe("CreateOfferDialog", () => {
     }
   });
 
-  it("works out the ask from the rate and shows what gets locked", async () => {
+  it("works out what you get from the rate and compares it with ICPSwap as an amount", async () => {
     open();
     typeSell("2");
     typeRate("410");
-    expect(screen.getByText("You ask 820 GOLDAO")).toBeTruthy();
-    expect(screen.getByText("2 ICP")).toBeTruthy();
-    expect(screen.getByText("820 GOLDAO")).toBeTruthy();
+    expect(getValue()).toBe("820");
     await settled();
-    expect(screen.getByText("+2.5% vs swapping it")).toBeTruthy();
+    // ICPSwap gives 800 GOLDAO for 2 ICP.
+    expect(screen.getByText("+20 GOLDAO vs ICPSwap")).toBeTruthy();
   });
 
-  it("offers rate shortcuts in the direction that is better for the maker", () => {
+  it("works out the rate from what you want to get", () => {
     open();
     typeSell("2");
+    typeGet("900");
+    expect(rateValue()).toBe("450");
+    typeRate("400");
+    expect(getValue()).toBe("800");
+  });
+
+  it("offers Market, +5%, +10% and +20%, better for the maker on each side", () => {
+    open();
+    typeSell("2");
+    expect(screen.queryByRole("button", { name: "+2%" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "+10%" }));
+    expect(rateValue()).toBe("440");
     expect(
-      (screen.getByLabelText("Rate in GOLDAO per ICP") as HTMLInputElement)
-        .value,
-    ).toBe("440");
+      screen.getByRole("button", { name: "+10%" }).getAttribute("aria-pressed"),
+    ).toBe("true");
     sellGoldao();
+    expect(screen.getByLabelText("You get if it sells")).toBeTruthy();
     typeSell("4000");
-    fireEvent.click(screen.getByRole("button", { name: "−20%" }));
-    expect(
-      (screen.getByLabelText("Rate in GOLDAO per ICP") as HTMLInputElement)
-        .value,
-    ).toBe("320");
-    expect(screen.getByText("You ask 12.5 ICP")).toBeTruthy();
-    for (const l of ["Market", "−2%", "−5%", "−10%", "−20%"]) {
+    fireEvent.click(screen.getByRole("button", { name: "+20%" }));
+    expect(rateValue()).toBe("320");
+    expect(getValue()).toBe("12.5");
+    for (const l of ["Market", "+5%", "+10%", "+20%"]) {
       expect(screen.getByRole("button", { name: l })).toBeTruthy();
     }
-  });
-
-  it("keeps the price when switching between rate and amount", () => {
-    open();
-    typeSell("2");
-    typeRate("410");
-    fireEvent.click(screen.getByRole("button", { name: "Set amount" }));
-    expect(
-      (screen.getByLabelText("You ask (GOLDAO)") as HTMLInputElement).value,
-    ).toBe("820");
-    expect(screen.getByText("Rate 410 GOLDAO per ICP")).toBeTruthy();
   });
 
   it("publishes exactly the terms on screen", async () => {
@@ -189,7 +189,7 @@ describe("CreateOfferDialog", () => {
     typeRate("410");
     await settled();
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(screen.getByText(/^\+\d+\.\d% vs swapping it$/)).toBeTruthy();
+    expect(screen.getByText(/^\+[\d,.]+ ICP vs ICPSwap$/)).toBeTruthy();
     expect(publishButton().disabled).toBe(false);
   });
 
