@@ -173,11 +173,14 @@ export function gainVsSwap(
   return receive - swapOut;
 }
 
-/** A fee with exactly two decimals, rounded half up: 550_000_000n -> "5.50". */
-export function fmtFee(e8s: bigint): string {
-  const cents = (e8s + 500_000n) / 1_000_000n;
-  const whole = (cents / 100n).toLocaleString("en-US");
-  return `${whole}.${(cents % 100n).toString().padStart(2, "0")}`;
+/** A fee with a fixed number of decimals, rounded half up: 2 for GOLDAO ("5.50"), 4 for ICP. */
+export function fmtFee(e8s: bigint, asset: Asset): string {
+  const decimals = DECIMALS[asset];
+  const unit = E8S / 10n ** BigInt(decimals);
+  const scale = 10n ** BigInt(decimals);
+  const units = (e8s + unit / 2n) / unit;
+  const whole = (units / scale).toLocaleString("en-US");
+  return `${whole}.${(units % scale).toString().padStart(decimals, "0")}`;
 }
 
 /** What the taker really gets per unit paid once their own two fees (authorize and pay) are counted. */
