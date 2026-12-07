@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { ink, inkFaint, inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 interface Props {
   title: string;
@@ -9,6 +9,8 @@ interface Props {
   /** When set, the user must type this word before confirming. */
   word?: string;
   busy?: boolean;
+  /** Shown instead of the buttons while busy. */
+  progress?: ReactNode;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -19,6 +21,7 @@ export function ConfirmDialog({
   detail,
   word,
   busy,
+  progress,
   onCancel,
   onConfirm,
 }: Props) {
@@ -41,18 +44,22 @@ export function ConfirmDialog({
             />
           </label>
         )}
-        <div className="flex justify-end gap-3">
-          <Button variant="outline" onClick={onCancel}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!!busy || (!!word && typed !== word)}
-            className="gradient-primary text-primary-foreground"
-            onClick={onConfirm}
-          >
-            Confirm
-          </Button>
-        </div>
+        {busy && progress ? (
+          progress
+        ) : (
+          <div className="flex justify-end gap-3">
+            <Button variant="outline" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!!busy || (!!word && typed !== word)}
+              className="gradient-primary text-primary-foreground"
+              onClick={onConfirm}
+            >
+              Confirm
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );
