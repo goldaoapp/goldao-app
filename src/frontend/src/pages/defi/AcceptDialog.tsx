@@ -449,7 +449,7 @@ function Received({
         <span
           className={cn(
             PILL,
-            "self-center delay-[400ms]",
+            "self-center [animation-delay:400ms]",
             gain >= 0n ? PILL_TONES.good : PILL_TONES.warn,
             rise,
           )}
