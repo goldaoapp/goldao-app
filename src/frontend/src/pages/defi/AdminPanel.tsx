@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { useState } from "react";
 import type { AdminView__1, OfferView } from "../../backend";
 import { StatusChip, TokenAmount } from "./DefiBits";
+import TradeProgress from "./TradeProgress";
 import { useAdminActions, useAdminView } from "./useDefiAdmin";
 
 /** Everything an admin needs for the desk. The backend refuses every call from anyone else. */
@@ -164,6 +165,14 @@ function Body({ view }: { view: AdminView__1 }) {
               : "New offers and accepts work again."
           }
           busy={busy}
+          progress={
+            <TradeProgress
+              steps={[
+                asking === "pause" ? "Pausing the desk" : "Resuming the desk",
+              ]}
+              current={0}
+            />
+          }
           onCancel={() => !busy && setAsking(null)}
           onConfirm={() =>
             void run(
@@ -280,13 +289,20 @@ function ReturnOffer({
           title={`Return offer #${id}?`}
           detail="The offer closes and its escrow goes back to the maker. This cannot be undone."
           busy={busy}
+          progress={
+            <TradeProgress
+              steps={["Returning the escrow to the maker"]}
+              current={0}
+            />
+          }
           onCancel={() => !busy && setConfirming(false)}
           onConfirm={() => {
-            setConfirming(false);
             void run(async () => {
               await actions.refund(BigInt(id));
               setId("");
-            }, "The offer was returned to its maker.");
+            }, "The offer was returned to its maker.").finally(() =>
+              setConfirming(false),
+            );
           }}
         />
       )}
@@ -514,14 +530,16 @@ function AdminOffer({
               : "The escrow balance decides the outcome. Funds only go to the accounts stored in the offer."
           }
           busy={busy}
+          progress={
+            <TradeProgress steps={["Resolving the offer"]} current={0} />
+          }
           onCancel={() => !busy && setConfirming(false)}
           onConfirm={() => {
-            setConfirming(false);
             void run(
               () =>
                 actions.resolve(offer.id, block === "" ? null : BigInt(block)),
               "Resolved.",
-            );
+            ).finally(() => setConfirming(false));
           }}
         />
       )}
