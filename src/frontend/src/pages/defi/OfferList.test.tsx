@@ -58,6 +58,32 @@ describe("OfferList", () => {
     expect(within(table()).getByText("+6.9%")).toBeTruthy();
   });
 
+  it("shows the price the maker set, not the rate after fees", () => {
+    book({
+      bids: [bid({ sellAmount: 279_000_000n, askAmount: 1_057n * E8S })],
+      swapFeeBps: 50n,
+    });
+    expect(within(table()).getByText("378.9")).toBeTruthy();
+    expect(within(table()).queryByText("388.0")).toBeNull();
+  });
+
+  it("orders each side by the offer price", () => {
+    book({
+      asks: [
+        ask({ id: 1n, sellAmount: 1_000n * E8S, askAmount: 3n * E8S }),
+        ask({ id: 2n, sellAmount: 1_200n * E8S, askAmount: 3n * E8S }),
+      ],
+      bids: [
+        bid({ id: 3n, sellAmount: 3n * E8S, askAmount: 1_170n * E8S }),
+        bid({ id: 4n, sellAmount: 3n * E8S, askAmount: 1_110n * E8S }),
+      ],
+    });
+    const prices = within(table())
+      .getAllByText(/^\d{3}\.\d$/)
+      .map((e) => e.textContent);
+    expect(prices).toEqual(["333.3", "400.0", "370.0", "390.0"]);
+  });
+
   it("compares the amount received after the escrow fee, in gray with a minus", () => {
     book({
       asks: [ask({ sellAmount: 105n * E8S, askAmount: E8S / 10n })],
