@@ -52,28 +52,37 @@ export function useDefiSummary() {
 /** Offers per page of the backend. */
 const PAGE_SIZE = 20;
 
-/** The best `count` open offers of one side, best price first. More pages are read as the count grows. */
-export function useOpenOffers(side: Side, count: number) {
+/** Pages read at most per side: the desk holds a limited number of offers. */
+const MAX_PAGES = 25;
+
+/**
+ * Every open offer of one side, best price first. The first page says how many there are; the
+ * other pages are read after it.
+ */
+export function useOpenOffers(side: Side) {
   const { actor } = useAuth();
-  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
-  const results = useQueries({
-    queries: Array.from({ length: pages }, (_, page) => ({
-      queryKey: [KEY, "open", side, page],
-      queryFn: () => actor!.defiOpenOffers(side, BigInt(page)),
-      enabled: !!actor,
-      refetchInterval: REFRESH,
-      placeholderData: keepPreviousData,
-    })),
+  const page = (n: number) => ({
+    queryKey: [KEY, "open", side, n],
+    queryFn: () => actor!.defiOpenOffers(side, BigInt(n)),
+    enabled: !!actor,
+    refetchInterval: REFRESH,
+    placeholderData: keepPreviousData,
+  });
+  const first = useQuery(page(0));
+  const total = Number(first.data?.total ?? 0n);
+  const pages = Math.min(MAX_PAGES, Math.max(1, Math.ceil(total / PAGE_SIZE)));
+  const rest = useQueries({
+    queries: Array.from({ length: pages - 1 }, (_, i) => page(i + 1)),
   });
   return {
     offers: mergeOfferPages(
-      results.map((r) => r.data?.offers ?? []),
-      count,
+      [first.data?.offers ?? [], ...rest.map((r) => r.data?.offers ?? [])],
+      total,
     ),
-    total: Number(results[0]?.data?.total ?? 0n),
-    isLoading: results[0].isLoading,
+    total,
+    isLoading: first.isLoading,
     // A failed refresh keeps the offers already shown; the error counts only when nothing was read yet.
-    isError: results[0].isError && results[0].data === undefined,
+    isError: first.isError && first.data === undefined,
   };
 }
 
@@ -139,9 +148,33 @@ export function useSwapPrice() {
   });
 }
 
+/** How long a quote shown in the order book counts as current. It is a reference only. */
+const BOOK_QUOTE_MS = 5 * 60_000;
+
+/** Quotes of the order book asked to ICPSwap at the same time, at most. */
+const QUOTES_AT_ONCE = 4;
+
+let quotesRunning = 0;
+const quotesWaiting: Array<() => void> = [];
+
+/** Runs `task` when fewer than QUOTES_AT_ONCE quotes of the book are running. */
+async function oneAtATime<T>(task: () => Promise<T>): Promise<T> {
+  if (quotesRunning < QUOTES_AT_ONCE) quotesRunning += 1;
+  else await new Promise<void>((go) => quotesWaiting.push(go));
+  try {
+    return await task();
+  } finally {
+    // The place passes to the next quote waiting, or is freed.
+    const next = quotesWaiting.shift();
+    if (next) next();
+    else quotesRunning -= 1;
+  }
+}
+
 /**
- * What ICPSwap would give for the same payment, one quote per offer on screen.
- * The result is indexed like the offers. Null means no quote for that offer.
+ * What ICPSwap would give for the same payment, one quote per offer. Indexed like the offers; null
+ * means no quote for that offer. The last known quote is shown and renewed every few minutes, a few
+ * at a time.
  */
 export function useSwapQuotes(offers: OfferView[]): Array<bigint | null> {
   const results = useQueries({
@@ -149,8 +182,9 @@ export function useSwapQuotes(offers: OfferView[]): Array<bigint | null> {
       const { pay } = takerLegs(o);
       return {
         queryKey: [KEY, "quote", pay.asset, pay.amount.toString()],
-        queryFn: () => quote(pay.asset, pay.amount),
-        staleTime: 60_000,
+        queryFn: () => oneAtATime(() => quote(pay.asset, pay.amount)),
+        staleTime: BOOK_QUOTE_MS,
+        refetchInterval: BOOK_QUOTE_MS,
         retry: false,
         refetchOnWindowFocus: false,
       };
@@ -159,20 +193,31 @@ export function useSwapQuotes(offers: OfferView[]): Array<bigint | null> {
   return results.map((r) => r.data ?? null);
 }
 
-/** The ICPSwap quote of one offer, and whether it is still being fetched. Shares the cache above. */
+/**
+ * A fresh ICPSwap quote for one offer, asked when the panel opens, and whether it is still being
+ * fetched. A quote kept from before the panel opened is not used.
+ */
 export function useSwapQuoteState(o: OfferView): {
   quote: bigint | null;
   loading: boolean;
 } {
   const { pay } = takerLegs(o);
+  const [since] = useState(() => Date.now());
+  // A key of its own, so the panel never waits behind the quotes of the order book.
   const r = useQuery({
-    queryKey: [KEY, "quote", pay.asset, pay.amount.toString()],
+    queryKey: [KEY, "quote-fresh", pay.asset, pay.amount.toString()],
     queryFn: () => quote(pay.asset, pay.amount),
-    staleTime: 60_000,
+    staleTime: 0,
+    refetchOnMount: "always",
     retry: false,
     refetchOnWindowFocus: false,
   });
-  return { quote: r.data ?? null, loading: r.isLoading };
+  const fresh = r.dataUpdatedAt >= since;
+  return {
+    quote: fresh ? (r.data ?? null) : null,
+    // Loading until an answer or an error arrives after the panel opened.
+    loading: !fresh && r.errorUpdatedAt < since,
+  };
 }
 
 /** What ICPSwap gives for selling `amount` of `asset`, and whether it is still being fetched. */
