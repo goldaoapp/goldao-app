@@ -14,9 +14,7 @@ import {
   fmtAmount,
   fmtAmountExact,
   fmtFee,
-  fmtRate,
   gainVsSwap,
-  rateOf,
   statusInfo,
   takerLegs,
   takerReceives,
@@ -202,7 +200,6 @@ function Body({
                   : "Loading"
                 : `${fmtFee(fee, get.asset)} ${get.asset}`}
             </Row>
-            <Row label="Rate">1 ICP = {fmtRate(rateOf(seen))} GOLDAO</Row>
           </dl>
 
           {short && (
