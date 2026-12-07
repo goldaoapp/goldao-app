@@ -113,9 +113,26 @@ describe("CreateOfferDialog", () => {
     open();
     typeSell("2");
     typeGet("900");
-    expect(rateValue()).toBe("450");
+    expect(rateValue()).toBe("450.00");
     typeRate("400");
     expect(getValue()).toBe("800");
+  });
+
+  it("shows the rate with two decimals, an empty rate as 0, and rounds what you get", () => {
+    open();
+    expect(
+      (screen.getByLabelText("Rate in GOLDAO per ICP") as HTMLInputElement)
+        .placeholder,
+    ).toBe("0");
+    typeSell("2");
+    typeRate("410.333");
+    // 820.666 GOLDAO rounds to whole GOLDAO.
+    expect(getValue()).toBe("821");
+    sellGoldao();
+    typeSell("1000");
+    typeRate("397.3");
+    // 2.51698 ICP rounds to 2 decimals.
+    expect(getValue()).toBe("2.52");
   });
 
   it("offers Market, +5%, +10% and +20%, better for the maker on each side", () => {
@@ -123,7 +140,7 @@ describe("CreateOfferDialog", () => {
     typeSell("2");
     expect(screen.queryByRole("button", { name: "+2%" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "+10%" }));
-    expect(rateValue()).toBe("440");
+    expect(rateValue()).toBe("440.00");
     expect(
       screen.getByRole("button", { name: "+10%" }).getAttribute("aria-pressed"),
     ).toBe("true");
@@ -131,7 +148,7 @@ describe("CreateOfferDialog", () => {
     expect(screen.getByLabelText("You get if it sells")).toBeTruthy();
     typeSell("4000");
     fireEvent.click(screen.getByRole("button", { name: "+20%" }));
-    expect(rateValue()).toBe("320");
+    expect(rateValue()).toBe("320.00");
     expect(getValue()).toBe("12.5");
     for (const l of ["Market", "+5%", "+10%", "+20%"]) {
       expect(screen.getByRole("button", { name: l })).toBeTruthy();
