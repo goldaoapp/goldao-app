@@ -1,4 +1,5 @@
 import Map "mo:core/Map";
+import Set "mo:core/Set";
 import Nat "mo:core/Nat";
 import Int "mo:core/Int";
 import Array "mo:core/Array";
@@ -364,10 +365,12 @@ module {
   };
 
   // Removes the oldest closed offers while there are more records than the cap.
-  public func prune(st : DefiState) {
+  // Removes the oldest closed records past MAX_RECORDS. A trade whose swap fee is still in its
+  // escrow is kept, so an admin can still send that fee.
+  public func prune(st : DefiState, feePending : Set.Set<Nat>) {
     if (st.offers.size() <= Cfg.MAX_RECORDS) return;
     var excess : Nat = st.offers.size() - Cfg.MAX_RECORDS;
-    let doomed = st.offers.entries().filterMap(func((id, o)) { if (isClosed(o.status)) ?id else null }).toArray();
+    let doomed = st.offers.entries().filterMap(func((id, o)) { if (isClosed(o.status) and not feePending.contains(id)) ?id else null }).toArray();
     var i = 0;
     while (excess > 0 and i < doomed.size()) {
       st.offers.remove(doomed[i]);
