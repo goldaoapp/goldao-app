@@ -113,14 +113,22 @@ export function looksLikeCanister(principal: string): boolean {
   }
 }
 
+// Escrow that still belongs to the maker. Once the buyer has paid (Paid, or a review of the payout),
+// the escrow belongs to the buyer and is no longer counted.
 const LOCKED_KINDS = new Set<StatusView["__kind__"]>([
   "Creating",
   "Open",
   "Locked",
-  "Paid",
   "Refunding",
   "NeedsReview",
 ]);
+
+function stillMakers(status: StatusView): boolean {
+  if (!LOCKED_KINDS.has(status.__kind__)) return false;
+  return !(
+    status.__kind__ === "NeedsReview" && String(status.NeedsReview) === "payout"
+  );
+}
 
 export type LockedItem = {
   id: bigint;
@@ -139,7 +147,7 @@ export function lockedInOffers(
   if (!me) return { total, items };
   for (const o of offers) {
     if (o.maker.toText() !== me) continue;
-    if (!LOCKED_KINDS.has(o.status.__kind__)) continue;
+    if (!stillMakers(o.status)) continue;
     const asset: Asset = o.side === SELL_GOLDAO ? "GOLDAO" : "ICP";
     total[asset] += o.sellAmount;
     items.push({ id: o.id, asset, amount: o.sellAmount, status: o.status });
