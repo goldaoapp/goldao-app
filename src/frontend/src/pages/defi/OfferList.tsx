@@ -47,8 +47,8 @@ type Props = {
 
 const COLUMNS = 5;
 
-const ASK_ROW = "bg-[rgba(239,123,114,0.07)]";
-const BID_ROW = "bg-[var(--term-green-bg)]";
+const ASK_ROW = "shadow-[inset_3px_0_0_oklch(var(--destructive))]";
+const BID_ROW = "shadow-[inset_3px_0_0_var(--term-green)]";
 
 type Row = {
   o: OfferView;
@@ -165,7 +165,7 @@ export default function OfferList({
         <td className="whitespace-nowrap px-2 py-2.5 pl-4 md:px-3 md:pl-5">
           <span
             className={cn(
-              "text-[13px] font-semibold",
+              "text-sm font-semibold",
               isAsk ? "text-destructive" : "text-[color:var(--term-green)]",
             )}
           >
@@ -174,7 +174,7 @@ export default function OfferList({
           {r.mine && (
             <span
               className={cn(
-                "ml-1.5 hidden text-[10px] text-[color:var(--term-gold)] md:inline",
+                "ml-1.5 hidden text-[11px] text-[color:var(--term-gold)] md:inline",
               )}
             >
               you
