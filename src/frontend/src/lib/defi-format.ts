@@ -238,6 +238,10 @@ export const isUnbounded = (max: bigint): boolean => max >= 10n ** 18n;
 export const icpBlockUrl = (block: bigint): string =>
   `https://dashboard.internetcomputer.org/tokens/tx/${block.toString()}`;
 
+/** Explorer page of a block of the GOLDAO ledger. */
+export const goldaoBlockUrl = (block: bigint): string =>
+  `https://dashboard.internetcomputer.org/tokens/tyyy3-4aaaa-aaaaq-aab7a-cai/tx/${block.toString()}`;
+
 /** True when a new taker can accept the offer right now. */
 export function isTradable(o: OfferView, nowMs: number): boolean {
   return o.status.__kind__ === "Open" && nsToMs(o.expiresAt) > nowMs;
