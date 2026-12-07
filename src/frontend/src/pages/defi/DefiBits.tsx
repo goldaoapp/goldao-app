@@ -91,6 +91,12 @@ const LOGOS: Record<Asset, string> = {
   ICP: "/logos/icp.png",
 };
 
+/** Soft color of each token's amounts, so GOLDAO and ICP numbers are told apart at a glance. */
+export const TOKEN_TEXT: Record<Asset, string> = {
+  GOLDAO: "text-[#94690f] dark:text-[#ecd08a]",
+  ICP: "text-[#6d4fb0] dark:text-[#c9b2f2]",
+};
+
 /** The logo of a token, round, at the given size in pixels. */
 export function TokenLogo({
   asset,
