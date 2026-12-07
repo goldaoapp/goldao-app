@@ -26,10 +26,10 @@ vi.mock("./useDefi", () => ({
 afterEach(cleanup);
 
 describe("DefiKpis", () => {
-  it("shows ICPSwap and the last trade price in the price card", () => {
+  it("shows the volume of the last seven days", () => {
     render(<DefiKpis />);
-    expect(screen.getAllByText("370.4").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("333.3").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Last trade").length).toBeGreaterThan(0);
+    expect(screen.getByText("Volume 7d")).toBeTruthy();
+    expect(screen.getByText("4 ICP")).toBeTruthy();
+    expect(screen.getByText("1,500 GOLDAO")).toBeTruthy();
   });
 });
