@@ -18,7 +18,6 @@ import {
   fmtAmount,
   rateE8Of,
   rateInFavor,
-  rateText,
 } from "@/lib/defi-format";
 import {
   SEND_FEE,
@@ -112,6 +111,19 @@ export default function CreateOfferDialog({
   );
 }
 
+/** Amounts worked out on this screen are rounded to these steps: whole GOLDAO and ICP to 2 decimals. */
+const STEP: Record<Asset, bigint> = {
+  GOLDAO: 100_000_000n,
+  ICP: 1_000_000n,
+};
+const roundTo = (e8s: bigint, asset: Asset): bigint =>
+  ((e8s + STEP[asset] / 2n) / STEP[asset]) * STEP[asset];
+const floorTo = (e8s: bigint, asset: Asset): bigint =>
+  (e8s / STEP[asset]) * STEP[asset];
+
+/** A rate with two decimals, as shown and typed on this screen. */
+const rate2 = (n: number): string => n.toFixed(2);
+
 const CARD =
   "flex flex-col gap-2 rounded-2xl border border-[color:var(--term-border)] bg-[var(--term-alt)] px-4 py-3.5";
 const FIELD =
@@ -141,7 +153,7 @@ function Body({ onClose }: { onClose: () => void }) {
   const ask =
     mode === "rate"
       ? sell !== null && rateE8 !== null
-        ? askFromRate(side, sell, rateE8) || null
+        ? roundTo(askFromRate(side, sell, rateE8), askAsset) || null
         : null
       : parseAmount(askText);
   const rate = sell !== null && ask !== null ? rateE8Of(side, sell, ask) : 0n;
@@ -164,7 +176,10 @@ function Body({ onClose }: { onClose: () => void }) {
   const maxSell =
     have === undefined
       ? 0n
-      : maxSendable(maxSendable(have, sellAsset), sellAsset);
+      : floorTo(
+          maxSendable(maxSendable(have, sellAsset), sellAsset),
+          sellAsset,
+        );
   const busy = stage.kind === "working";
   // Only while the person fills the form: during and after the deposit the balance already moved.
   const editing =
@@ -197,7 +212,7 @@ function Body({ onClose }: { onClose: () => void }) {
   };
   const pickStep = (percent: number) => {
     if (!spot) return;
-    setRateInput(rateText(rateInFavor(side, spot, percent)));
+    setRateInput(rate2(rateInFavor(side, spot, percent)));
     setMode("rate");
     reset();
   };
@@ -252,7 +267,7 @@ function Body({ onClose }: { onClose: () => void }) {
 
   // What the person sees in the two linked fields: the one typed last, and the other worked out.
   const rateShown =
-    mode === "rate" ? rateInput : rate > 0n ? rateText(Number(rate) / 1e8) : "";
+    mode === "rate" ? rateInput : rate > 0n ? rate2(Number(rate) / 1e8) : "";
   const getShown =
     mode === "amount" ? askText : ask !== null ? fmtExact(ask) : "";
   const gain =
@@ -266,7 +281,7 @@ function Body({ onClose }: { onClose: () => void }) {
 
   return (
     <DialogContent
-      className="max-h-[92dvh] max-w-md overflow-y-auto"
+      className="max-h-[92dvh] grid-cols-[minmax(0,1fr)] overflow-y-auto overflow-x-hidden sm:max-w-md"
       showCloseButton={!busy}
       onInteractOutside={(e) => busy && e.preventDefault()}
       onEscapeKeyDown={(e) => busy && e.preventDefault()}
@@ -353,7 +368,7 @@ function Body({ onClose }: { onClose: () => void }) {
             </div>
 
             <div className="flex flex-col gap-2.5 px-1 py-2.5">
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <span className={cn("text-[13px]", inkMid)}>Rate</span>
                 <div className="flex h-10 items-center gap-1.5 rounded-lg border border-[color:var(--term-border)] bg-[var(--term-card)] px-3 focus-within:ring-2 focus-within:ring-[color:var(--term-gold)]">
                   <input
@@ -366,7 +381,7 @@ function Body({ onClose }: { onClose: () => void }) {
                       reset();
                     }}
                     inputMode="decimal"
-                    placeholder={spot ? rateText(spot) : "0.0"}
+                    placeholder="0"
                     autoComplete="off"
                     className="w-20 bg-transparent font-mono text-base font-semibold text-[color:var(--term-ink)] outline-none"
                   />
@@ -376,7 +391,7 @@ function Body({ onClose }: { onClose: () => void }) {
                 </div>
                 {spot ? (
                   <span className={cn("ml-auto font-mono text-xs", inkFaint)}>
-                    ICPSwap {rateText(Math.round(spot * 10) / 10)}
+                    ICPSwap {rate2(spot)}
                   </span>
                 ) : null}
               </div>
@@ -385,7 +400,7 @@ function Body({ onClose }: { onClose: () => void }) {
                   {RATE_STEPS.map((p) => {
                     const on =
                       mode === "rate" &&
-                      rateInput === rateText(rateInFavor(side, spot, p));
+                      rateInput === rate2(rateInFavor(side, spot, p));
                     return (
                       <button
                         key={p}
