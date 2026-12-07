@@ -176,18 +176,18 @@ describe("DefiPage market", () => {
     // 10 asks and 3 bids, one of them own with Cancel.
     expect(takes().length).toBe(13);
     fireEvent.click(
-      screen.getByRole("button", { name: "Sell", pressed: false }),
+      screen.getByRole("button", { name: "Show only sell offers" }),
     );
     expect(takes().length).toBe(12);
     expect(within(table()).queryByText("Last trade")).toBeNull();
     fireEvent.click(
-      screen.getByRole("button", { name: "Buy", pressed: false }),
+      screen.getByRole("button", { name: "Show only buy offers" }),
     );
     expect(takes().length).toBe(3);
     expect(
       within(table()).getByRole("button", { name: "Cancel" }),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    fireEvent.click(screen.getByRole("button", { name: "Show all offers" }));
     expect(takes().length).toBe(13);
   });
 
@@ -197,7 +197,7 @@ describe("DefiPage market", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Buy" }));
     const dialog = screen.getByRole("dialog");
     expect(
-      within(dialog).getByRole("heading", { name: "Buy GOLDAO" }),
+      within(dialog).getByRole("heading", { name: "#3 Buy GOLDAO" }),
     ).toBeTruthy();
     expect(within(dialog).getByText("18,820.37 GOLDAO")).toBeTruthy();
   });
@@ -208,7 +208,7 @@ describe("DefiPage market", () => {
     fireEvent.click(within(row).getByRole("button", { name: "Sell" }));
     const dialog = screen.getByRole("dialog");
     expect(
-      within(dialog).getByRole("heading", { name: "Sell GOLDAO" }),
+      within(dialog).getByRole("heading", { name: "#21 Sell GOLDAO" }),
     ).toBeTruthy();
   });
 
