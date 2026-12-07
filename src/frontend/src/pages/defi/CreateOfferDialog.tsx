@@ -77,6 +77,7 @@ const STEP_LABELS = [
   "Authorizing the deposit",
   "Publishing the offer",
 ] as const;
+const STEP_MARKS = ["Check", "Authorize", "Publish"] as const;
 
 /** How long the result panel follows a pending offer before pointing to My offers. */
 const WATCH_MS = 60_000;
@@ -551,7 +552,13 @@ function Body({ onClose }: { onClose: () => void }) {
               {error}
             </p>
           )}
-          {busy && <TradeProgress steps={STEP_LABELS} current={stage.step} />}
+          {busy && (
+            <TradeProgress
+              steps={STEP_LABELS}
+              marks={STEP_MARKS}
+              current={stage.step}
+            />
+          )}
           {stage.kind === "failed" && (
             <p role="alert" className="text-xs text-[color:var(--term-warn)]">
               {stage.message}
