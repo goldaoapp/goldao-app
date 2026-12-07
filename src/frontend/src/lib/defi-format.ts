@@ -164,6 +164,22 @@ export function deltaVsSwap(
   return ((Number(receive) - Number(swapOut)) / Number(swapOut)) * 100;
 }
 
+/** How much more (positive) or less (negative) the offer gives than ICPSwap, or null with no quote. */
+export function gainVsSwap(
+  receive: bigint,
+  swapOut: bigint | null | undefined,
+): bigint | null {
+  if (swapOut === null || swapOut === undefined || swapOut <= 0n) return null;
+  return receive - swapOut;
+}
+
+/** A fee with exactly two decimals, rounded half up: 550_000_000n -> "5.50". */
+export function fmtFee(e8s: bigint): string {
+  const cents = (e8s + 500_000n) / 1_000_000n;
+  const whole = (cents / 100n).toLocaleString("en-US");
+  return `${whole}.${(cents % 100n).toString().padStart(2, "0")}`;
+}
+
 /** What the taker really gets per unit paid once their own two fees (authorize and pay) are counted. */
 export function afterTakerFees(
   receive: bigint,
