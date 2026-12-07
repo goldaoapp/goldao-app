@@ -10,8 +10,8 @@ function useDarkMode() {
   const [dark, setDark] = useState(() => {
     try {
       const stored = localStorage.getItem("theme");
-      // Dark is the default until the visitor chooses otherwise.
-      return stored === null ? true : stored === "dark";
+      // Light is the default until the visitor chooses otherwise.
+      return stored === "dark";
     } catch {
       return document.documentElement.classList.contains("dark");
     }
@@ -19,6 +19,7 @@ function useDarkMode() {
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", dark);
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
     try {
       localStorage.setItem("theme", dark ? "dark" : "light");
     } catch {
