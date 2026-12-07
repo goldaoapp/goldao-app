@@ -1,11 +1,5 @@
 import { Principal } from "@icp-sdk/core/principal";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OfferView, Side } from "../../backend";
 import OfferList from "./OfferList";
@@ -60,7 +54,7 @@ describe("OfferList", () => {
     book({ asks: [ask()], askQuotes: [93_500n * E8S] });
     expect(within(table()).getAllByText("384.6").length).toBeGreaterThan(0);
     expect(within(table()).getByText("100,000")).toBeTruthy();
-    expect(within(table()).getByText("260")).toBeTruthy();
+    expect(within(table()).getByText("260.00")).toBeTruthy();
     expect(within(table()).getByText("+6.9%")).toBeTruthy();
   });
 
@@ -84,34 +78,16 @@ describe("OfferList", () => {
     const at = (needle: string) => order.findIndex((t) => t.includes(needle));
     // Worst ask first, best ask right above the middle.
     expect(at("act 2")).toBeLessThan(at("act 1"));
-    expect(at("act 1")).toBeLessThan(at("You get per ICP"));
-    expect(at("You pay per ICP")).toBeLessThan(at("act 3"));
+    expect(at("act 1")).toBeLessThan(at("Last trade"));
+    expect(at("Last trade")).toBeLessThan(at("act 3"));
     expect(at("act 3")).toBeLessThan(at("act 4"));
   });
 
-  it("shows the best prices and the spread in the middle", () => {
-    book({
-      asks: [ask({ askAmount: 260n * E8S })],
-      bids: [bid({ sellAmount: 100n * E8S, askAmount: 40_000n * E8S })],
-    });
-    // Best sell rate 384.6, best buy rate 400.
-    expect(within(table()).getByText("You get per ICP")).toBeTruthy();
-    expect(within(table()).getByText("You pay per ICP")).toBeTruthy();
-    expect(within(table()).getByText("Spread")).toBeTruthy();
-  });
-
-  it("shows Crossed book when a buyer offers more than a seller asks", () => {
-    book({
-      asks: [ask({ askAmount: 200n * E8S })],
-      bids: [bid({ sellAmount: 100n * E8S, askAmount: 30_000n * E8S })],
-    });
-    expect(within(table()).getByText("Crossed book")).toBeTruthy();
-    expect(within(table()).queryByText("Spread")).toBeNull();
-  });
-
-  it("does not show Crossed book when the prices do not cross", () => {
-    book({ asks: [ask()], bids: [bid()] });
-    expect(within(table()).queryByText("Crossed book")).toBeNull();
+  it("shows the last trade and the ICPSwap rate in the middle", () => {
+    book({ asks: [ask()], bids: [bid()], lastRate: 371.4, swapRate: 397.3 });
+    expect(within(table()).getByText("371.4")).toBeTruthy();
+    expect(within(table()).getByText("397.3")).toBeTruthy();
+    expect(within(table()).getByText("Last trade")).toBeTruthy();
   });
 
   it("keeps the middle when a side is empty", () => {
@@ -119,32 +95,54 @@ describe("OfferList", () => {
     expect(
       within(table()).getByText("Nobody is buying GOLDAO right now"),
     ).toBeTruthy();
-    expect(within(table()).getByText("You pay per ICP")).toBeTruthy();
+    expect(within(table()).getByText("Last trade")).toBeTruthy();
   });
 
-  it("shows Show 10 more only when asked for, on each side", () => {
-    let asks = 0;
-    let bids = 0;
-    book({
-      asks: [ask()],
-      bids: [bid()],
-      onMoreAsks: () => {
-        asks += 1;
-      },
-      onMoreBids: () => {
-        bids += 1;
-      },
-    });
-    const more = screen.getAllByText("Show 10 more");
-    expect(more.length).toBe(2);
-    fireEvent.click(more[0]);
-    fireEvent.click(more[1]);
-    expect([asks, bids]).toEqual([1, 1]);
+  it("shows ICP with two decimals and plain column names", () => {
+    book({ asks: [ask({ askAmount: 1_999_970_000n })] });
+    expect(within(table()).getByText("19.99")).toBeTruthy();
+    expect(within(table()).getByText("GOLDAO")).toBeTruthy();
+    expect(within(table()).getByText("ICP")).toBeTruthy();
   });
 
-  it("hides Show 10 more when there is nothing else to load", () => {
-    book({ asks: [ask()], bids: [bid()] });
-    expect(screen.queryByText("Show 10 more")).toBeNull();
+  it("shows at most the limit per side with both sides, and every offer of one side alone", () => {
+    const many = Array.from({ length: 12 }, (_, i) =>
+      ask({ id: BigInt(i + 1), askAmount: BigInt(250 + i) * E8S }),
+    );
+    const action = (o: OfferView) => (
+      <button type="button">act {o.id.toString()}</button>
+    );
+    const view = book({ asks: many, bids: [bid()], action, limit: 10 });
+    expect(within(table()).getAllByText(/^act /).length).toBe(11);
+    view.rerender(
+      <OfferList
+        asks={many}
+        bids={[bid()]}
+        askQuotes={[]}
+        bidQuotes={[]}
+        nowMs={NOW}
+        me={null}
+        action={action}
+        limit={10}
+        view="asks"
+      />,
+    );
+    expect(within(table()).getAllByText(/^act /).length).toBe(12);
+    expect(within(table()).queryByText("Last trade")).toBeNull();
+    view.rerender(
+      <OfferList
+        asks={many}
+        bids={[bid()]}
+        askQuotes={[]}
+        bidQuotes={[]}
+        nowMs={NOW}
+        me={null}
+        action={action}
+        limit={10}
+        view="bids"
+      />,
+    );
+    expect(within(table()).getAllByText(/^act /).length).toBe(1);
   });
 
   it("marks own offers and shows the action only when it can be taken", () => {
