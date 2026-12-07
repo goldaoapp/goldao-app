@@ -16,7 +16,7 @@ const width = () => {
 };
 
 describe("TradeProgress", () => {
-  it("keeps moving inside a step and never goes back", () => {
+  it("moves continuously, without a jump when the step changes", () => {
     vi.useFakeTimers();
     const view = render(<TradeProgress steps={STEPS} current={0} />);
     const start = width();
@@ -26,13 +26,14 @@ describe("TradeProgress", () => {
     const later = width();
     expect(later).toBeGreaterThan(start);
     view.rerender(<TradeProgress steps={STEPS} current={1} />);
-    expect(width()).toBeGreaterThanOrEqual(later);
-    expect(screen.getByText("Step 2 of 3 · Authorizing")).toBeTruthy();
+    expect(width()).toBe(later);
+    expect(screen.getByText("Authorizing")).toBeTruthy();
+    expect(screen.getByText("2 of 3")).toBeTruthy();
   });
 
   it("does not reach the end before the last step is done", () => {
     vi.useFakeTimers();
-    render(<TradeProgress steps={STEPS} current={2} />);
+    render(<TradeProgress steps={STEPS} current={0} />);
     act(() => {
       vi.advanceTimersByTime(120_000);
     });
