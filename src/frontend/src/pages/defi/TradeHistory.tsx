@@ -4,7 +4,6 @@ import { shortPrincipal } from "@/lib/common-format";
 import {
   activityLabel,
   fmtAmount,
-  fmtDateNs,
   fmtRate,
   goldaoBlockUrl,
   icpBlockUrl,
@@ -99,7 +98,10 @@ function Trades() {
               {["Time", "GOLDAO", "ICP", "Rate", "Blocks"].map((h) => (
                 <th
                   key={h}
-                  className="whitespace-nowrap px-3 py-2.5 font-medium first:pl-5 last:pr-5 last:text-right"
+                  className={cn(
+                    "whitespace-nowrap px-2 py-2.5 font-medium first:pl-4 last:pr-4 last:text-right sm:px-3 sm:first:pl-5 sm:last:pr-5",
+                    h === "Rate" && "hidden sm:table-cell",
+                  )}
                 >
                   {h}
                 </th>
@@ -115,28 +117,28 @@ function Trades() {
               >
                 <td
                   className={cn(
-                    "whitespace-nowrap px-3 py-3 pl-5 font-sans",
+                    "whitespace-nowrap px-2 py-3 pl-4 font-sans sm:px-3 sm:pl-5",
                     inkMid,
                   )}
                 >
-                  {fmtDateNs(t.at)}
+                  {shortTime(t.at)}
                 </td>
-                <td className="whitespace-nowrap px-3 py-3">
-                  <span className="inline-flex items-center gap-2">
+                <td className="whitespace-nowrap px-2 py-3 sm:px-3">
+                  <span className="inline-flex items-center gap-1.5 sm:gap-2">
                     <TokenLogo asset="GOLDAO" size={18} />
                     {fmtAmount(t.goldao, "GOLDAO")}
                   </span>
                 </td>
-                <td className="whitespace-nowrap px-3 py-3">
-                  <span className="inline-flex items-center gap-2">
+                <td className="whitespace-nowrap px-2 py-3 sm:px-3">
+                  <span className="inline-flex items-center gap-1.5 sm:gap-2">
                     <TokenLogo asset="ICP" size={18} />
                     {fmtAmount(t.icp, "ICP")}
                   </span>
                 </td>
-                <td className="whitespace-nowrap px-3 py-3">
+                <td className="hidden whitespace-nowrap px-3 py-3 sm:table-cell">
                   {fmtRate(Number(t.goldao) / Math.max(1, Number(t.icp)))}
                 </td>
-                <td className="whitespace-nowrap px-3 py-3 pr-5 text-right">
+                <td className="whitespace-nowrap px-2 py-3 pr-4 text-right sm:px-3 sm:pr-5">
                   <Blocks trade={t} />
                 </td>
               </tr>
@@ -237,9 +239,20 @@ function BlockLink({
       className="inline-flex items-center gap-1 text-[color:var(--term-gold)] hover:underline"
     >
       <TokenLogo asset={asset} size={14} />
-      {block.toString()}
+      <span className="hidden sm:inline">{block.toString()}</span>
     </a>
   );
+}
+
+/** Day and time of a trade, short: "Dec 7, 10:53". */
+function shortTime(ns: bigint): string {
+  return new Date(Number(ns / 1_000_000n)).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
 }
 
 /** The local day of a time in nanoseconds, as a key. */
