@@ -18,7 +18,6 @@ import {
   gainVsSwap,
   rateOf,
   statusInfo,
-  swapFeeOf,
   takerLegs,
   takerReceives,
 } from "@/lib/defi-format";
@@ -112,8 +111,11 @@ function Body({
   const { get, pay } = takerLegs(seen);
   const payFee = SEND_FEE[pay.asset];
   const getFee = SEND_FEE[get.asset];
-  const swapFee = swapFeeOf(get.amount, getFee, feeBps ?? 0n);
   const net = takerReceives(get.amount, getFee, feeBps ?? 0n);
+  // Everything taken from what the offer sells: the swap fee and the release fee of the escrow.
+  const fee = get.amount - net;
+  // What can leave the wallet: the payment and the fees of the authorization and the payment.
+  const spend = pay.amount + 2n * payFee;
   const compared = afterTakerFees(net, pay.amount, payFee);
   const delta = deltaVsSwap(compared, swapOut);
   const gain = gainVsSwap(compared, swapOut);
@@ -183,9 +185,9 @@ function Body({
               busy && "opacity-60",
             )}
           >
-            <Row label="You pay">
+            <Row label="You pay, at most">
               <span className="font-semibold">
-                {fmtAmountExact(pay.amount)} {pay.asset}
+                {fmtAmountExact(spend)} {pay.asset}
               </span>
             </Row>
             <Row label="Fee">
@@ -193,7 +195,7 @@ function Body({
                 ? configError
                   ? "Not available, retrying"
                   : "Loading"
-                : `${fmtFee(swapFee)} ${get.asset}`}
+                : `${fmtFee(fee, get.asset)} ${get.asset}`}
             </Row>
             <Row label="Rate">1 ICP = {fmtRate(rateOf(seen))} GOLDAO</Row>
           </dl>
