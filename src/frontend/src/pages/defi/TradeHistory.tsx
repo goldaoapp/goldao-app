@@ -3,63 +3,73 @@ import { useAuth } from "@/context/AuthContext";
 import { shortPrincipal } from "@/lib/common-format";
 import {
   activityLabel,
+  fmtAmount,
   fmtDateNs,
   fmtRate,
+  goldaoBlockUrl,
   icpBlockUrl,
 } from "@/lib/defi-format";
-import {
-  eyebrow,
-  gold,
-  inkFaint,
-  inkMid,
-  panel,
-  panelHeader,
-} from "@/lib/term-ui";
+import { inkFaint, inkMid, panel } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
-import { History } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, History } from "lucide-react";
 import { useState } from "react";
-import type { Trade } from "../../backend";
-import { TokenAmount } from "./DefiBits";
+import type { LogEntry, Trade } from "../../backend";
+import { TokenLogo } from "./DefiBits";
 import { useActivity, useRecentTrades } from "./useDefi";
 
 type View = "trades" | "activity";
 
-/** Closed trades and the operations log of the desk. Both are public. */
+/** Trades shown per page. */
+const PAGE = 10;
+
+/** Closed trades and the operations log of the whole desk, from every holder. Both are public. */
 export default function TradeHistory() {
   const [view, setView] = useState<View>("trades");
   return (
-    <div className={panel}>
-      <div className={panelHeader}>
-        <span className={cn(eyebrow, gold)}>
-          {view === "trades" ? "Recent trades" : "Activity"}
-        </span>
-        <div className="inline-flex rounded-md border border-[color:var(--term-border)] p-0.5 font-mono text-[11px]">
-          {(["trades", "activity"] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={view === v}
-              onClick={() => setView(v)}
-              data-ocid={`defi.history.${v}`}
-              className={cn(
-                "rounded px-2.5 py-1 capitalize transition-colors",
-                view === v
-                  ? "bg-primary text-primary-foreground"
-                  : "text-[color:var(--term-ink-faint)] hover:text-[color:var(--term-ink)]",
-              )}
-            >
-              {v}
-            </button>
-          ))}
-        </div>
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-display text-xl font-semibold text-[color:var(--term-ink)]">
+          Desk history
+        </h2>
+        <p className={cn("text-sm", inkMid)}>
+          Every trade on the desk, from all holders. Yours are in My offers.
+        </p>
       </div>
-      {view === "trades" ? <Trades /> : <Activity />}
+      <fieldset className="m-0 flex w-fit gap-1 rounded-lg border-0 bg-[var(--term-alt)] p-1">
+        <legend className="sr-only">History shown</legend>
+        {(
+          [
+            ["trades", "Recent trades"],
+            ["activity", "Activity"],
+          ] as const
+        ).map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={view === v}
+            onClick={() => setView(v)}
+            data-ocid={`defi.history.${v}`}
+            className={cn(
+              "h-9 rounded-md px-4 text-sm transition-colors",
+              view === v
+                ? "bg-[var(--term-card)] font-semibold text-[color:var(--term-ink)] shadow-sm"
+                : "text-[color:var(--term-ink-mid)] hover:text-[color:var(--term-ink)]",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </fieldset>
+      <div className={panel}>
+        {view === "trades" ? <Trades /> : <Activity />}
+      </div>
     </div>
   );
 }
 
 function Trades() {
   const { data, isLoading, isError } = useRecentTrades(true);
+  const [page, setPage] = useState(0);
   if (isLoading) return <Note>Loading trades…</Note>;
   if (isError && !data)
     return (
@@ -77,93 +87,185 @@ function Trades() {
       </div>
     );
   }
+  const pages = Math.ceil(trades.length / PAGE);
+  const current = Math.min(page, pages - 1);
+  const shown = trades.slice(current * PAGE, current * PAGE + PAGE);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse font-mono text-xs">
-        <thead>
-          <tr className={cn("text-left", inkFaint)}>
-            {[
-              "Offer",
-              "Time",
-              "GOLDAO",
-              "ICP",
-              "GOLDAO per ICP",
-              "Ledger blocks",
-            ].map((h) => (
-              <th
-                key={h}
-                className="whitespace-nowrap px-3 py-2 font-medium first:pl-5 last:pr-5"
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {trades.map((t) => (
-            <tr
-              key={t.offerId.toString()}
-              className="border-t border-[color:var(--term-border-faint)] text-[color:var(--term-ink)]"
-            >
-              <td className="whitespace-nowrap px-3 py-2.5 pl-5">
-                #{t.offerId.toString()}
-              </td>
-              <td className="whitespace-nowrap px-3 py-2.5">
-                {fmtDateNs(t.at)}
-              </td>
-              <td className="whitespace-nowrap px-3 py-2.5">
-                <TokenAmount asset="GOLDAO" amount={t.goldao} />
-              </td>
-              <td className="whitespace-nowrap px-3 py-2.5">
-                <TokenAmount asset="ICP" amount={t.icp} />
-              </td>
-              <td className="whitespace-nowrap px-3 py-2.5">
-                {fmtRate(Number(t.goldao) / Math.max(1, Number(t.icp)))}
-              </td>
-              <td
-                className={cn("whitespace-nowrap px-3 py-2.5 pr-5", inkFaint)}
-              >
-                <Blocks trade={t} />
-              </td>
+    <>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse font-mono text-xs">
+          <thead>
+            <tr className={cn("text-left", inkFaint)}>
+              {["Time", "GOLDAO", "ICP", "Rate", "Blocks"].map((h) => (
+                <th
+                  key={h}
+                  className="whitespace-nowrap px-3 py-2.5 font-medium first:pl-5 last:pr-5 last:text-right"
+                >
+                  {h}
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {shown.map((t) => (
+              <tr
+                key={t.offerId.toString()}
+                title={`Offer #${t.offerId.toString()}`}
+                className="border-t border-[color:var(--term-border-faint)] text-[color:var(--term-ink)]"
+              >
+                <td
+                  className={cn(
+                    "whitespace-nowrap px-3 py-3 pl-5 font-sans",
+                    inkMid,
+                  )}
+                >
+                  {fmtDateNs(t.at)}
+                </td>
+                <td className="whitespace-nowrap px-3 py-3">
+                  <span className="inline-flex items-center gap-2">
+                    <TokenLogo asset="GOLDAO" size={18} />
+                    {fmtAmount(t.goldao, "GOLDAO")}
+                  </span>
+                </td>
+                <td className="whitespace-nowrap px-3 py-3">
+                  <span className="inline-flex items-center gap-2">
+                    <TokenLogo asset="ICP" size={18} />
+                    {fmtAmount(t.icp, "ICP")}
+                  </span>
+                </td>
+                <td className="whitespace-nowrap px-3 py-3">
+                  {fmtRate(Number(t.goldao) / Math.max(1, Number(t.icp)))}
+                </td>
+                <td className="whitespace-nowrap px-3 py-3 pr-5 text-right">
+                  <Blocks trade={t} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {pages > 1 && <Pager page={current} pages={pages} onPage={setPage} />}
+    </>
   );
 }
 
-/**
- * The two ledger blocks of a trade. The explorer page used here is for ICP blocks, so the GOLDAO
- * block is shown as a plain number.
- */
+/** Previous, the page numbers and next. */
+function Pager({
+  page,
+  pages,
+  onPage,
+}: {
+  page: number;
+  pages: number;
+  onPage: (p: number) => void;
+}) {
+  const btn =
+    "flex h-9 min-w-9 items-center justify-center rounded-md px-2 font-mono text-sm transition-colors disabled:opacity-40";
+  return (
+    <nav
+      aria-label="Pages of trades"
+      className="flex items-center justify-center gap-1 border-t border-[color:var(--term-border-faint)] p-3"
+    >
+      <button
+        type="button"
+        aria-label="Previous page"
+        disabled={page === 0}
+        onClick={() => onPage(page - 1)}
+        className={cn(btn, inkMid)}
+      >
+        <ChevronLeft className="size-4" aria-hidden="true" />
+      </button>
+      {Array.from({ length: pages }, (_, i) => (
+        <button
+          // biome-ignore lint/suspicious/noArrayIndexKey: the pages are a fixed sequence
+          key={i}
+          type="button"
+          aria-current={i === page ? "page" : undefined}
+          onClick={() => onPage(i)}
+          className={cn(
+            btn,
+            i === page
+              ? "bg-[var(--term-alt)] font-semibold text-[color:var(--term-ink)]"
+              : inkMid,
+          )}
+        >
+          {i + 1}
+        </button>
+      ))}
+      <button
+        type="button"
+        aria-label="Next page"
+        disabled={page >= pages - 1}
+        onClick={() => onPage(page + 1)}
+        className={cn(btn, inkMid)}
+      >
+        <ChevronRight className="size-4" aria-hidden="true" />
+      </button>
+    </nav>
+  );
+}
+
+/** The two ledger blocks of a trade, each linked to its explorer page. */
 function Blocks({ trade }: { trade: Trade }) {
   const icpIsAsk = String(trade.side) === "sellGoldao";
   const icp = icpIsAsk ? trade.askBlock : trade.payoutBlock;
   const goldao = icpIsAsk ? trade.payoutBlock : trade.askBlock;
   return (
-    <span>
-      ICP{" "}
-      {icp > 0n ? (
-        <a
-          href={icpBlockUrl(icp)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[color:var(--term-gold)] hover:underline"
-        >
-          {icp.toString()}
-        </a>
-      ) : (
-        "-"
-      )}{" "}
-      · GOLDAO {goldao > 0n ? goldao.toString() : "-"}
+    <span className="inline-flex items-center gap-3">
+      <BlockLink asset="ICP" block={icp} url={icpBlockUrl(icp)} />
+      <BlockLink asset="GOLDAO" block={goldao} url={goldaoBlockUrl(goldao)} />
     </span>
   );
+}
+
+function BlockLink({
+  asset,
+  block,
+  url,
+}: {
+  asset: "GOLDAO" | "ICP";
+  block: bigint;
+  url: string;
+}) {
+  if (block <= 0n) return <span className={inkFaint}>-</span>;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={`${asset} block ${block.toString()}`}
+      className="inline-flex items-center gap-1 text-[color:var(--term-gold)] hover:underline"
+    >
+      <TokenLogo asset={asset} size={14} />
+      {block.toString()}
+    </a>
+  );
+}
+
+/** The local day of a time in nanoseconds, as a key. */
+function dayKey(ns: bigint): string {
+  const d = new Date(Number(ns / 1_000_000n));
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+/** "Today", "Yesterday" or the date. */
+function dayLabel(ns: bigint, nowMs: number): string {
+  const key = dayKey(ns);
+  if (key === dayKey(BigInt(nowMs) * 1_000_000n)) return "Today";
+  if (key === dayKey(BigInt(nowMs - 86_400_000) * 1_000_000n))
+    return "Yesterday";
+  return new Date(Number(ns / 1_000_000n)).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
 }
 
 function Activity() {
   const { principalId } = useAuth();
   const { data, isLoading, isError } = useActivity(true);
+  // Days opened or closed by the person. The newest day starts open.
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
   if (isLoading) return <Note>Loading activity…</Note>;
   if (isError && !data)
     return (
@@ -181,31 +283,95 @@ function Activity() {
       </div>
     );
   }
+  const nowMs = Date.now();
+  const days: Array<{ key: string; label: string; items: LogEntry[] }> = [];
+  for (const e of entries) {
+    const key = dayKey(e.at);
+    const last = days[days.length - 1];
+    if (last && last.key === key) last.items.push(e);
+    else days.push({ key, label: dayLabel(e.at, nowMs), items: [e] });
+  }
   return (
-    <ul>
-      {entries.map((e) => {
-        const who = e.by.toText();
+    <div>
+      {days.map((d, i) => {
+        const open = toggled[d.key] ?? i === 0;
         return (
-          <li
-            key={`${e.at.toString()}-${e.offerId.toString()}-${e.code}-${who}`}
-            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-t border-[color:var(--term-border-faint)] px-4 py-2.5 font-mono text-xs first:border-t-0 sm:px-5"
+          <section
+            key={d.key}
+            className="border-t border-[color:var(--term-border-faint)] first:border-t-0"
           >
-            <span className="text-[color:var(--term-ink)]">
-              {activityLabel(e.code)}
-              {e.offerId > 0n && (
-                <span className={inkFaint}> · #{e.offerId.toString()}</span>
-              )}
-            </span>
-            <span className={cn("flex gap-3", inkMid)}>
-              <span title={who}>
-                {who === principalId ? "You" : shortPrincipal(who)}
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setToggled((t) => ({ ...t, [d.key]: !open }))}
+              className="flex h-12 w-full items-center gap-2.5 bg-[var(--term-alt)] px-4 text-left text-sm font-semibold text-[color:var(--term-ink)] sm:px-5"
+            >
+              <ChevronDown
+                className={cn(
+                  "size-4 transition-transform",
+                  !open && "-rotate-90",
+                )}
+                aria-hidden="true"
+              />
+              {d.label}
+              <span
+                className={cn(
+                  "ml-auto font-mono text-xs font-normal",
+                  inkFaint,
+                )}
+              >
+                {d.items.length} {d.items.length === 1 ? "event" : "events"}
               </span>
-              <span className={inkFaint}>{fmtDateNs(e.at)}</span>
-            </span>
-          </li>
+            </button>
+            {open && (
+              <ul>
+                {d.items.map((e) => {
+                  const who = e.by.toText();
+                  return (
+                    <li
+                      key={`${e.at.toString()}-${e.offerId.toString()}-${e.code}-${who}`}
+                      className="flex items-baseline gap-3 border-t border-[color:var(--term-border-faint)] px-4 py-2.5 text-sm sm:px-5"
+                    >
+                      <span
+                        className={cn(
+                          "w-12 shrink-0 font-mono text-xs",
+                          inkFaint,
+                        )}
+                      >
+                        {new Date(Number(e.at / 1_000_000n)).toLocaleTimeString(
+                          "en-US",
+                          { hour: "2-digit", minute: "2-digit", hour12: false },
+                        )}
+                      </span>
+                      <span
+                        title={who}
+                        className={cn(
+                          "shrink-0 font-semibold",
+                          who === principalId
+                            ? "text-[color:var(--term-gold)]"
+                            : "text-[color:var(--term-ink)]",
+                        )}
+                      >
+                        {who === principalId ? "You" : shortPrincipal(who)}
+                      </span>
+                      <span className="min-w-0 flex-1 text-[color:var(--term-ink-mid)]">
+                        {activityLabel(e.code)}
+                        {e.offerId > 0n && (
+                          <span className={inkFaint}>
+                            {" "}
+                            · #{e.offerId.toString()}
+                          </span>
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         );
       })}
-    </ul>
+    </div>
   );
 }
 
