@@ -17,7 +17,7 @@ import { inkFaint, inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import type { ReactNode } from "react";
 import type { OfferView } from "../../backend";
-import { DeltaChip } from "./DefiBits";
+import { DeltaChip, TOKEN_TEXT } from "./DefiBits";
 
 /** Which offers the book shows: both sides, only the buy offers or only the sell offers. */
 export type BookView = "all" | "bids" | "asks";
@@ -186,10 +186,20 @@ export default function OfferList({
             </span>
           )}
         </td>
-        <td className="whitespace-nowrap px-2 py-2.5 text-right md:px-3">
+        <td
+          className={cn(
+            "whitespace-nowrap px-2 py-2.5 text-right text-sm font-semibold md:px-3",
+            TOKEN_TEXT.GOLDAO,
+          )}
+        >
           {fmtAmount(r.goldao, "GOLDAO")}
         </td>
-        <td className="hidden whitespace-nowrap px-3 py-2.5 text-right md:table-cell">
+        <td
+          className={cn(
+            "hidden whitespace-nowrap px-3 py-2.5 text-right text-sm font-semibold md:table-cell",
+            TOKEN_TEXT.ICP,
+          )}
+        >
           {fmtBookIcp(r.icp)}
         </td>
         <td className="whitespace-nowrap px-2 py-2.5 text-right md:px-3">
@@ -218,10 +228,20 @@ export default function OfferList({
             <th className="w-[24%] whitespace-nowrap px-2 py-2 pl-4 font-medium md:w-[18%] md:px-3 md:pl-5">
               Rate
             </th>
-            <th className="w-[26%] whitespace-nowrap px-2 py-2 text-right font-medium md:w-[22%] md:px-3">
+            <th
+              className={cn(
+                "w-[26%] whitespace-nowrap px-2 py-2 text-right font-medium md:w-[22%] md:px-3",
+                TOKEN_TEXT.GOLDAO,
+              )}
+            >
               GOLDAO
             </th>
-            <th className="hidden w-[18%] whitespace-nowrap px-3 py-2 text-right font-medium md:table-cell">
+            <th
+              className={cn(
+                "hidden w-[18%] whitespace-nowrap px-3 py-2 text-right font-medium md:table-cell",
+                TOKEN_TEXT.ICP,
+              )}
+            >
               ICP
             </th>
             <th className="w-[24%] whitespace-nowrap px-2 py-2 text-right font-medium md:w-[18%] md:px-3">
