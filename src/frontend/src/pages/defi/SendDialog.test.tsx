@@ -72,6 +72,9 @@ describe("SendDialog", () => {
     fireEvent.click(confirm);
     fireEvent.click(confirm);
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(screen.getByText("Sending 1.5 ICP")).toBeTruthy();
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+    expect(screen.queryByText("Confirm and send")).toBeNull();
     expect(send).toHaveBeenCalledWith({
       asset: "ICP",
       to: USER2,
