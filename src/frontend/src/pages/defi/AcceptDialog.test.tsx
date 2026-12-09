@@ -64,8 +64,8 @@ describe("AcceptDialog", () => {
   it("shows what arrives after the release fee and swap fee, and what is paid", () => {
     open();
     // 100,000 GOLDAO offered: 10 GOLDAO release fee and 300 GOLDAO swap fee (0.3%) taken off.
-    expect(screen.getByText("99,690 GOLDAO")).toBeTruthy();
-    expect(screen.getByText("You pay, at most")).toBeTruthy();
+    expect(screen.getByText("99,690")).toBeTruthy();
+    expect(screen.getByText("You pay (fees included)")).toBeTruthy();
     // The payment plus the fees of the authorization and the payment.
     expect(screen.getByText("260.0002 ICP")).toBeTruthy();
     expect(screen.queryByText(/1 ICP =/)).toBeNull();
@@ -78,23 +78,33 @@ describe("AcceptDialog", () => {
     ).toBeTruthy();
   });
 
-  it("shows everything taken off as one fee, with two decimals and no percentage", () => {
+  it("has no separate fee row and no percentage", () => {
     open();
-    expect(screen.getByText("Fee")).toBeTruthy();
-    // 300 GOLDAO swap fee and 10 GOLDAO release fee.
-    expect(screen.getByText("310.00 GOLDAO")).toBeTruthy();
+    expect(screen.queryByText("Fee")).toBeNull();
+    expect(screen.queryByText("310.00 GOLDAO")).toBeNull();
     expect(screen.queryByText(/%/)).toBeNull();
+  });
+
+  it("shows no amount to receive until the swap fee is known", () => {
+    feeBps = undefined;
+    open();
+    expect(screen.getByText("Loading")).toBeTruthy();
+    expect(screen.queryByText("100,000")).toBeNull();
   });
 
   it("shows how much more the offer gives than ICPSwap", () => {
     open();
-    expect(screen.getByText(/^\+6,189\.\d\d GOLDAO vs ICPSwap$/)).toBeTruthy();
+    expect(
+      screen.getByText(/^\+6,189\.\d\d GOLDAO more than ICPSwap$/),
+    ).toBeTruthy();
   });
 
   it("shows how much less the offer gives than ICPSwap, without blocking", () => {
     quote = 110_000n * 100_000_000n;
     open();
-    expect(screen.getByText(/^−10,310\.\d\d GOLDAO vs ICPSwap$/)).toBeTruthy();
+    expect(
+      screen.getByText(/^−10,310\.\d\d GOLDAO less than ICPSwap$/),
+    ).toBeTruthy();
     expect(screen.queryByRole("checkbox")).toBeNull();
     expect(button().disabled).toBe(false);
   });
@@ -172,8 +182,7 @@ describe("AcceptDialog", () => {
   it("shows only the release fee when the swap fee is off", () => {
     feeBps = 0n;
     open();
-    expect(screen.getByText("10.00 GOLDAO")).toBeTruthy();
-    expect(screen.getByText("99,990 GOLDAO")).toBeTruthy();
+    expect(screen.getByText("99,990")).toBeTruthy();
   });
 
   it("waives the swap fee when it would not cover the ledger fee", () => {
@@ -183,8 +192,7 @@ describe("AcceptDialog", () => {
         onClose={() => {}}
       />,
     );
-    expect(screen.getByText("10.00 GOLDAO")).toBeTruthy();
-    expect(screen.getByText("990 GOLDAO")).toBeTruthy();
+    expect(screen.getByText("990")).toBeTruthy();
   });
 
   it("keeps the button disabled until the swap fee is known", () => {
