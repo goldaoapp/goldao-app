@@ -76,6 +76,11 @@ interface InternetIdentityContextValue {
 const InternetIdentityContext =
   createContext<InternetIdentityContextValue | null>(null);
 
+/** The session is closed this long before its delegation expires. */
+const SESSION_END_MARGIN_MS = 60_000;
+/** Longest delay a browser timer accepts. */
+const MAX_TIMER_MS = 2_147_000_000;
+
 const IDLE_OPTIONS = {
   disableIdle: true,
   disableDefaultIdleCallback: true,
@@ -177,6 +182,37 @@ export function InternetIdentityProvider({
       setIsAuthenticated(false);
     });
   }, []);
+
+  // A sign-in ends at a fixed time. Shortly before, the session is closed so no call goes out
+  // signed with an expired delegation (the network refuses those, public queries included) and
+  // the app goes on without a session. Checked again when the tab comes back into view, because
+  // browsers delay timers in hidden tabs.
+  useEffect(() => {
+    const endsAt = sessionEndsAtMs(identity);
+    if (endsAt === null) return;
+    const cutoff = endsAt - SESSION_END_MARGIN_MS;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let ended = false;
+    const check = () => {
+      if (ended) return;
+      const left = cutoff - Date.now();
+      if (left > 0) {
+        if (timer !== null) clearTimeout(timer);
+        timer = setTimeout(check, Math.min(left, MAX_TIMER_MS));
+        return;
+      }
+      ended = true;
+      setIdentity(null);
+      setIsAuthenticated(false);
+      void clientRef.current?.signOut().catch(() => {});
+    };
+    check();
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      if (timer !== null) clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [identity]);
 
   return (
     <InternetIdentityContext.Provider
