@@ -97,6 +97,8 @@ export function InternetIdentityProvider({
   const [identity, setIdentity] = useState<Identity | null>(null);
 
   const clientRef = useRef<AuthClient | null>(null);
+  /** A sign-in window is open: its client must not be signed out under it. */
+  const signingInRef = useRef(false);
   const derivationOriginRef = useRef<string | undefined>(undefined);
 
   const buildClient = useCallback((overrides?: LoginOptions): AuthClient => {
@@ -134,6 +136,7 @@ export function InternetIdentityProvider({
   }, [buildClient]);
 
   const signIn = useCallback((client: AuthClient, short: boolean) => {
+    signingInRef.current = true;
     setIsLoggingIn(true);
     client
       .signIn({
@@ -144,7 +147,10 @@ export function InternetIdentityProvider({
         setIsAuthenticated(true);
       })
       .catch(() => {})
-      .finally(() => setIsLoggingIn(false));
+      .finally(() => {
+        signingInRef.current = false;
+        setIsLoggingIn(false);
+      });
   }, []);
 
   // The admin signs in again for 8 hours. A new client is used and the old session stays until the
@@ -204,7 +210,8 @@ export function InternetIdentityProvider({
       ended = true;
       setIdentity(null);
       setIsAuthenticated(false);
-      void clientRef.current?.signOut().catch(() => {});
+      if (!signingInRef.current)
+        void clientRef.current?.signOut().catch(() => {});
     };
     check();
     document.addEventListener("visibilitychange", check);
