@@ -199,7 +199,7 @@ describe("DefiPage market", () => {
     expect(
       within(dialog).getByRole("heading", { name: "#3 Buy GOLDAO" }),
     ).toBeTruthy();
-    expect(within(dialog).getByText("18,820.37 GOLDAO")).toBeTruthy();
+    expect(within(dialog).getByText("18,820.37")).toBeTruthy();
   });
 
   it("opens the accept panel of a row of the book", () => {
