@@ -13,7 +13,6 @@ import {
   deltaVsSwap,
   fmtAmount,
   fmtAmountExact,
-  fmtFee,
   gainVsSwap,
   statusInfo,
   takerLegs,
@@ -110,8 +109,6 @@ function Body({
   const payFee = SEND_FEE[pay.asset];
   const getFee = SEND_FEE[get.asset];
   const net = takerReceives(get.amount, getFee, feeBps ?? 0n);
-  // Everything taken from what the offer sells: the swap fee and the release fee of the escrow.
-  const fee = get.amount - net;
   // What can leave the wallet: the payment and the fees of the authorization and the payment.
   const spend = pay.amount + 2n * payFee;
   const compared = afterTakerFees(net, pay.amount, payFee);
@@ -174,12 +171,21 @@ function Body({
 
       {stage.kind !== "done" && (
         <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-3 rounded-2xl border border-[color:var(--term-border-faint)] bg-[var(--term-alt)] p-5">
-            <span className={cn("text-sm", inkMid)}>You get</span>
-            <span className="font-mono text-2xl font-semibold leading-tight sm:text-3xl">
-              {fmtAmount(net, get.asset)} {get.asset}
-            </span>
-            <GainPill gain={gain} asset={get.asset} loading={quoteLoading} />
+          <div className="flex flex-col overflow-hidden rounded-2xl border border-[color:var(--term-border-faint)] bg-[var(--term-alt)] text-center">
+            <div className="flex flex-col gap-1 px-5 pt-5 pb-4">
+              <span className={cn("text-sm", inkMid)}>You get</span>
+              {feeBps === undefined ? (
+                <span className={cn("py-2 text-base", inkMid)}>
+                  {configError ? "Not available, retrying" : "Loading"}
+                </span>
+              ) : (
+                <span className="font-mono text-3xl font-semibold leading-tight sm:text-4xl">
+                  {fmtAmount(net, get.asset)}{" "}
+                  <span className="text-xl sm:text-2xl">{get.asset}</span>
+                </span>
+              )}
+            </div>
+            <GainBand gain={gain} asset={get.asset} loading={quoteLoading} />
           </div>
 
           <dl
@@ -188,17 +194,10 @@ function Body({
               busy && "opacity-60",
             )}
           >
-            <Row label="You pay, at most">
+            <Row label="You pay (fees included)">
               <span className="font-semibold">
                 {fmtAmountExact(spend)} {pay.asset}
               </span>
-            </Row>
-            <Row label="Fee">
-              {feeBps === undefined
-                ? configError
-                  ? "Not available, retrying"
-                  : "Loading"
-                : `${fmtFee(fee, get.asset)} ${get.asset}`}
             </Row>
           </dl>
 
@@ -282,7 +281,11 @@ function Body({
 }
 
 /** How much more or less the offer gives than swapping the same payment on ICPSwap. */
-function GainPill({
+const BAND =
+  "border-t border-[color:var(--term-border-faint)] px-4 py-3 font-mono text-sm font-semibold sm:text-base";
+
+/** How much more, or less, the offer gives than ICPSwap, across the bottom of the amount card. */
+function GainBand({
   gain,
   asset,
   loading,
@@ -293,21 +296,28 @@ function GainPill({
 }) {
   if (loading) {
     return (
-      <span className={cn(PILL, PILL_TONES.mute)}>Comparing with ICPSwap…</span>
+      <div className={cn(BAND, "text-sm font-normal", inkMid)}>
+        Comparing with ICPSwap…
+      </div>
     );
   }
   if (gain === null) {
-    return <span className={cn(PILL, PILL_TONES.mute)}>No ICPSwap price</span>;
+    return (
+      <div className={cn(BAND, "text-sm font-normal", inkMid)}>
+        No ICPSwap price
+      </div>
+    );
   }
   const good = gain >= 0n;
   return (
-    <span
-      className={cn(PILL, good ? PILL_TONES.good : PILL_TONES.warn)}
+    <div
+      className={cn(BAND, good ? PILL_TONES.good : PILL_TONES.warn)}
       data-ocid="defi.accept.market"
     >
       {good ? "+" : "−"}
-      {fmtAmount(good ? gain : -gain, asset)} {asset} vs ICPSwap
-    </span>
+      {fmtAmount(good ? gain : -gain, asset)} {asset} {good ? "more" : "less"}{" "}
+      than ICPSwap
+    </div>
   );
 }
 
