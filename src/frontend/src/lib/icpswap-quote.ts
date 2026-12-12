@@ -48,6 +48,9 @@ function getAgent(): Promise<HttpAgent> {
 /** Last known GOLDAO received for 1 ICP on ICPSwap. */
 const GOLDAO_PER_ICP_FALLBACK = 396.32367;
 
+/** Last known WTN received for 1 ICP on ICPSwap. */
+const WTN_PER_ICP_FALLBACK = 249.19;
+
 /** OGY and ICP spot prices in USD, aggregated across several exchanges. */
 const COINGECKO_OGY_ICP =
   "https://api.coingecko.com/api/v3/simple/price?ids=origyn-foundation,internet-computer&vs_currencies=usd";
@@ -83,6 +86,7 @@ async function fallbackIcpToTokenRatio(
 ): Promise<number | null> {
   if (poolCanisterId === POOLS.GOLDAO_ICP.id) return GOLDAO_PER_ICP_FALLBACK;
   if (poolCanisterId === POOLS.OGY_ICP.id) return fetchOgyPerIcpFromCoinGecko();
+  if (poolCanisterId === POOLS.WTN_ICP.id) return WTN_PER_ICP_FALLBACK;
   return null;
 }
 
@@ -93,6 +97,9 @@ function isIcpToToken(poolCanisterId: string, zeroForOne: boolean): boolean {
   }
   if (poolCanisterId === POOLS.OGY_ICP.id) {
     return zeroForOne === POOLS.OGY_ICP.zeroForOne;
+  }
+  if (poolCanisterId === POOLS.WTN_ICP.id) {
+    return zeroForOne === POOLS.WTN_ICP.zeroForOne;
   }
   return true;
 }
@@ -138,8 +145,8 @@ export async function getPoolQuote(
 /**
  * Get the ratio of tokenOut per 1 tokenIn from an ICPSwap pool.
  * Both tokens assumed to have 8 decimals (ICP/SNS standard).
- * When the pool does not answer, GOLDAO uses a fixed last known ratio and
- * OGY uses CoinGecko prices. Trade-size quotes (getPoolQuote) have no fallback.
+ * When the pool does not answer, GOLDAO and WTN use a fixed last known ratio
+ * and OGY uses CoinGecko prices. Trade-size quotes (getPoolQuote) have no fallback.
  *
  * @param poolCanisterId - The pool canister ID
  * @param zeroForOne - Swap direction
