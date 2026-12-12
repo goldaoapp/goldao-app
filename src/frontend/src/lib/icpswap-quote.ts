@@ -4,6 +4,7 @@
  * query calls (~0.5 KB each) to individual pool canisters.
  */
 
+import { POOLS } from "@/lib/api";
 import { Actor, HttpAgent } from "@dfinity/agent";
 import type { IDL as IDLType } from "@dfinity/candid";
 
@@ -40,6 +41,60 @@ function getAgent(): Promise<HttpAgent> {
     agentPromise = HttpAgent.create({ host: "https://icp-api.io" });
   }
   return agentPromise!;
+}
+
+/* ── Fallback ratios (used only when a pool quote fails) ────────────────── */
+
+/** Last known GOLDAO received for 1 ICP on ICPSwap. */
+const GOLDAO_PER_ICP_FALLBACK = 396.32367;
+
+/** OGY and ICP spot prices in USD, aggregated across several exchanges. */
+const COINGECKO_OGY_ICP =
+  "https://api.coingecko.com/api/v3/simple/price?ids=origyn-foundation,internet-computer&vs_currencies=usd";
+
+/** CoinGecko answers are reused for this long to stay within its free rate limit. */
+const COINGECKO_CACHE_MS = 60_000;
+
+let ogyCache: { at: number; ogyPerIcp: number } | null = null;
+
+/** OGY received for 1 ICP from CoinGecko USD prices, or null on error. */
+async function fetchOgyPerIcpFromCoinGecko(): Promise<number | null> {
+  if (ogyCache && Date.now() - ogyCache.at < COINGECKO_CACHE_MS) {
+    return ogyCache.ogyPerIcp;
+  }
+  try {
+    const res = await fetch(COINGECKO_OGY_ICP);
+    if (!res.ok) return null;
+    const data = (await res.json()) as Record<string, { usd?: number }>;
+    const ogyUsd = Number(data["origyn-foundation"]?.usd);
+    const icpUsd = Number(data["internet-computer"]?.usd);
+    if (!(ogyUsd > 0) || !(icpUsd > 0)) return null;
+    const ogyPerIcp = icpUsd / ogyUsd;
+    ogyCache = { at: Date.now(), ogyPerIcp };
+    return ogyPerIcp;
+  } catch (_) {
+    return null;
+  }
+}
+
+/** ICP→token ratio for a pool when ICPSwap does not answer, or null when there is none. */
+async function fallbackIcpToTokenRatio(
+  poolCanisterId: string,
+): Promise<number | null> {
+  if (poolCanisterId === POOLS.GOLDAO_ICP.id) return GOLDAO_PER_ICP_FALLBACK;
+  if (poolCanisterId === POOLS.OGY_ICP.id) return fetchOgyPerIcpFromCoinGecko();
+  return null;
+}
+
+/** True when `zeroForOne` is the ICP→token direction of a known pool. */
+function isIcpToToken(poolCanisterId: string, zeroForOne: boolean): boolean {
+  if (poolCanisterId === POOLS.GOLDAO_ICP.id) {
+    return zeroForOne === POOLS.GOLDAO_ICP.zeroForOne;
+  }
+  if (poolCanisterId === POOLS.OGY_ICP.id) {
+    return zeroForOne === POOLS.OGY_ICP.zeroForOne;
+  }
+  return true;
 }
 
 /* ── Public API ─────────────────────────────────────────────────────────── */
@@ -83,6 +138,8 @@ export async function getPoolQuote(
 /**
  * Get the ratio of tokenOut per 1 tokenIn from an ICPSwap pool.
  * Both tokens assumed to have 8 decimals (ICP/SNS standard).
+ * When the pool does not answer, GOLDAO uses a fixed last known ratio and
+ * OGY uses CoinGecko prices. Trade-size quotes (getPoolQuote) have no fallback.
  *
  * @param poolCanisterId - The pool canister ID
  * @param zeroForOne - Swap direction
@@ -94,6 +151,9 @@ export async function getPoolRatio(
 ): Promise<number | null> {
   const ONE_TOKEN_E8S = "100000000"; // 1e8
   const out = await getPoolQuote(poolCanisterId, ONE_TOKEN_E8S, zeroForOne);
-  if (out === null) return null;
-  return Number(out) / 1e8;
+  if (out !== null && out > 0n) return Number(out) / 1e8;
+
+  const icpToToken = await fallbackIcpToTokenRatio(poolCanisterId);
+  if (icpToToken === null || !(icpToToken > 0)) return null;
+  return isIcpToToken(poolCanisterId, zeroForOne) ? icpToToken : 1 / icpToToken;
 }
