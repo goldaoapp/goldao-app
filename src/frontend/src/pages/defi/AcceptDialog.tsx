@@ -6,6 +6,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useAuth } from "@/context/AuthContext";
 import type { AcceptStep } from "@/lib/defi-actions";
 import {
   type Asset,
@@ -366,7 +367,12 @@ function Result({
     !firstFinal && !slow,
   );
   // An offer that is no longer among the trades of the person was opened again: nothing was paid.
-  const reopened = !firstFinal && dataUpdatedAt > since && live === undefined;
+  // Only an answer read with the same session says that: signed out, the list is another one.
+  const { principalId } = useAuth();
+  const [signer] = useState(principalId);
+  const sameSession = principalId !== null && principalId === signer;
+  const reopened =
+    sameSession && !firstFinal && dataUpdatedAt > since && live === undefined;
   const status = live ?? first;
   const kind = status.__kind__;
   const finished = reopened || kind === "Completed" || kind === "NeedsReview";
@@ -397,7 +403,7 @@ function Result({
         : {
             chip: "Pending",
             text: "The payment is not confirmed yet.",
-            note: "The desk keeps retrying until the ledger answers. Nothing is lost or paid twice.",
+            note: "Keep this page open, or come back later: the app retries each time you open DeFi. Nothing is paid twice.",
           };
 
   return (
@@ -412,6 +418,9 @@ function Result({
         <span>{view.text}</span>
       </p>
       <p className={cn("text-sm", inkMid)}>
+        {!sameSession && !firstFinal
+          ? "Sign in again to follow it in My offers. "
+          : ""}
         {view.note}
         {slow && !finished
           ? " It is taking longer than usual and is retried automatically. You can follow it in My offers."
