@@ -1,5 +1,6 @@
 import { Principal } from "@icp-sdk/core/principal";
 import { afterEach, describe, expect, it } from "vitest";
+import { partAsk } from "../lib/defi-parts";
 
 import type { DefiConfig, OfferView, Side } from "../backend";
 import {
@@ -58,6 +59,9 @@ const openOffer = (side: Side, sell: bigint, ask: bigint): OfferView =>
     status: { __kind__: "Open", Open: null },
     askAmount: ask,
     expiresAt: BigInt(NOW + 3_600_000) * NS,
+    filled: 0n,
+    minPart: 0n,
+    swapHeld: 0n,
     createdAt: BigInt(NOW) * NS,
     side,
     sellAmount: sell,
@@ -80,15 +84,21 @@ describe("accept and create under random faults", () => {
       const ask = goldaoSide
         ? BigInt(1 + Math.floor(rand() * 900)) * (E8S / 10n)
         : BigInt(50 + Math.floor(rand() * 4950)) * E8S;
+      // Some offers already sold a part, and some buyers take only a part of what is left.
+      const filled = pick(0.4) ? sell / 4n : 0n;
+      const take = pick(0.5) ? sell - filled : (sell - filled) / 2n;
       const seen = {
         id: 7n,
         side,
         sellAmount: sell,
         askAmount: ask,
+        filled,
+        minPart: 0n,
+        take,
         feeBps: 30n,
       };
       const payAsset = goldaoSide ? "ICP" : "GOLDAO";
-      const need = ask + FEE[payAsset];
+      const need = partAsk(seen, take) + FEE[payAsset];
 
       let balance = BigInt(
         Math.floor(rand() * 2 * Number(need + 2n * FEE[payAsset])),
@@ -118,7 +128,13 @@ describe("accept and create under random faults", () => {
           },
           readOffer: async () => {
             maybeFail();
-            return pick(0.05) ? null : openOffer(side, sell, ask);
+            return pick(0.05)
+              ? null
+              : { ...openOffer(side, sell, ask), filled };
+          },
+          readMine: async () => {
+            maybeFail();
+            return [];
           },
           readBalance: async () => {
             maybeFail();
@@ -143,6 +159,7 @@ describe("accept and create under random faults", () => {
             if (desk === "refuse") return { ok: false, err: "refused" };
             return {
               ok: true,
+              n: 1n,
               status: { __kind__: "Paid", Paid: null } as never,
             };
           },
@@ -180,6 +197,7 @@ describe("accept and create under random faults", () => {
           isProduction: async () => false,
           readConfig: async () => config("none"),
           readOffer: async () => null,
+          readMine: async () => [],
           readBalance: async () => 0n,
           readAllowance: async () => 0n,
           approve: async () => {},
@@ -226,6 +244,10 @@ describe("accept and create under random faults", () => {
       const result = await runCreate(
         {
           me: ME,
+          readMine: async () => {
+            maybeFail();
+            return [];
+          },
           isProduction: async () => {
             maybeFail();
             return true;
