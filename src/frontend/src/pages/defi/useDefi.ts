@@ -250,10 +250,15 @@ export function useIsProduction() {
     queryKey: [KEY, "is-production"],
     queryFn: isProductionCanister,
     staleTime: Number.POSITIVE_INFINITY,
+    refetchInterval: (q) => (q.state.data === undefined ? 5_000 : false),
   });
 }
 
 export async function isProductionCanister(): Promise<boolean> {
   const env = await loadEnv();
+  // Without the settings the answer is not known, so it must not be kept as "no".
+  if (!env.backend_canister_id) {
+    throw new Error("Could not load the app settings. Try again.");
+  }
   return env.backend_canister_id === DEFI_CANISTER;
 }
