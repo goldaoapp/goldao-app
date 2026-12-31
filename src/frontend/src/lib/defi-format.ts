@@ -266,7 +266,7 @@ export function statusInfo(s: StatusView): StatusInfo {
       return {
         label: "Paying",
         tone: "warn",
-        help: "A payment is in progress. Keep this page open: the app keeps trying until it ends.",
+        help: "A payment is in progress. Keep this page open.",
       };
     case "Paid":
       return {
