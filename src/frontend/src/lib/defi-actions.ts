@@ -5,6 +5,7 @@
 
 import type { DefiConfig, OfferView, Side, StatusView } from "../backend";
 import { type Asset, fmtAmount, isUnbounded, takerLegs } from "./defi-format";
+import { partAsk, partProblem } from "./defi-parts";
 import { SEND_FEE, checkRecipient } from "./defi-wallet";
 import { TransferUnknown } from "./goldao-ledger";
 
@@ -62,11 +63,14 @@ const fail = (code: string, message: string): Failure => ({
   message,
 });
 
-/** What the person saw on screen when they chose the offer, including the swap fee shown. */
+/**
+ * What the person saw on screen when they chose the offer: its terms, how much of it was already
+ * sold, how much they take and the swap fee shown.
+ */
 export type SeenOffer = Pick<
   OfferView,
-  "id" | "side" | "sellAmount" | "askAmount"
-> & { feeBps: bigint };
+  "id" | "side" | "sellAmount" | "askAmount" | "filled" | "minPart"
+> & { feeBps: bigint; take: bigint };
 
 /** Whether the desk takes new operations, and charges the fees this app counts with. */
 export function checkConfig(
@@ -103,7 +107,7 @@ export function checkOffer(
   me: string,
   nowMs: number,
 ): Pass | Failure {
-  if (!fresh) return fail("gone", "This offer is no longer available.");
+  if (!fresh) return fail("gone", "This offer is busy or no longer available.");
   if (
     fresh.id !== seen.id ||
     fresh.side !== seen.side ||
@@ -115,6 +119,14 @@ export function checkOffer(
   if (fresh.status.__kind__ !== "Open") {
     return fail("taken", "This offer is no longer open.");
   }
+  if (fresh.filled !== seen.filled) {
+    return fail(
+      "filled",
+      "Someone else took part of this offer first. Review it again.",
+    );
+  }
+  const size = partProblem(fresh, seen.take);
+  if (size) return fail("size", size);
   if (fresh.maker.toText() === me) {
     return fail("own", "You cannot accept your own offer.");
   }
@@ -130,18 +142,18 @@ export type AcceptDeps = {
   readConfig: () => Promise<DefiConfig>;
   /** A fresh read of one open offer, or null when it is not in the book anymore. */
   readOffer: (id: bigint, side: Side) => Promise<OfferView | null>;
+  /** The offers where the person is maker or taker, read fresh. */
+  readMine: () => Promise<OfferView[]>;
   /** Balance and allowance straight from the ledger. An allowance ending before nowMs plus a margin counts as 0. */
   readBalance: (asset: Asset) => Promise<bigint>;
   readAllowance: (asset: Asset, nowMs: number) => Promise<bigint>;
   /** Authorizes the desk for exactly `amount`; the ledger drops it at `expiresAtNs`. */
   approve: (asset: Asset, amount: bigint, expiresAtNs: bigint) => Promise<void>;
   accept: (
-    id: bigint,
-    side: Side,
-    sell: bigint,
-    ask: bigint,
-    feeBps: bigint,
-  ) => Promise<{ ok: true; status: StatusView } | { ok: false; err: string }>;
+    seen: SeenOffer,
+  ) => Promise<
+    { ok: true; n: bigint; status: StatusView } | { ok: false; err: string }
+  >;
   onStep?: (step: AcceptStep) => void;
 };
 
@@ -201,40 +213,60 @@ const unknownOutcome = (me: string, e: unknown): Failure => {
 const UNSURE_MESSAGE =
   "A previous operation could not be confirmed. Check My offers and your balance, then reload the page before continuing.";
 
+/** True while a payment of this person is in progress or under review: the desk takes no other. */
+export function hasPendingPayment(mine: OfferView[], me: string): boolean {
+  return mine.some(
+    (o) =>
+      o.taker?.toText() === me &&
+      (o.status.__kind__ === "Locked" ||
+        (o.status.__kind__ === "NeedsReview" &&
+          String(o.status.NeedsReview) === "ask")),
+  );
+}
+
 async function gate(
   deps: AcceptDeps,
   seen: SeenOffer,
 ): Promise<{ ok: true; config: DefiConfig } | Failure> {
-  const [config, prod, offer] = await Promise.all([
+  const [config, prod, offer, mine] = await Promise.all([
     deps.readConfig(),
     deps.isProduction(),
     deps.readOffer(seen.id, seen.side),
+    deps.readMine(),
   ]);
   const c = checkConfig(config, prod);
   if (!c.ok) return c;
   if (config.swapFeeBps !== seen.feeBps) {
     return fail("fee", "The swap fee changed. Review the offer again.");
   }
+  if (hasPendingPayment(mine, deps.me)) {
+    return fail(
+      "pending",
+      "You have a payment in progress. Wait for it to finish.",
+    );
+  }
   const o = checkOffer(seen, offer, deps.me, deskNowMs(config));
   return o.ok ? { ok: true, config } : o;
 }
 
+export type Accepted = { ok: true; n: bigint; status: StatusView };
+
 /**
- * Accepts an offer. Before anything is authorized the offer, the desk settings, the balance and
+ * Buys all or part of an offer. Before anything is authorized the offer, the desk settings, the balance and
  * the authorization are read, so no authorization fee is spent on an offer that cannot be taken.
  * The desk checks the balance and the authorization again on the ledger before it moves anything.
  */
 export function runAccept(
   deps: AcceptDeps,
   seen: SeenOffer,
-): Promise<{ ok: true; status: StatusView } | Failure> {
+): Promise<Accepted | Failure> {
   return withWalletLock(deps.me, () => acceptNow(deps, seen));
 }
 
 async function acceptNow(
   deps: AcceptDeps,
   seen: SeenOffer,
-): Promise<{ ok: true; status: StatusView } | Failure> {
+): Promise<Accepted | Failure> {
   if (busyWallets.has(deps.me)) {
     return fail("busy", BUSY_MESSAGE);
   }
@@ -243,8 +275,10 @@ async function acceptNow(
   let reachedFinalCall = false;
   try {
     const { pay } = takerLegs(seen);
+    const size = partProblem(seen, seen.take);
+    if (size) return fail("size", size);
     const fee = SEND_FEE[pay.asset];
-    const need = pay.amount + fee;
+    const need = partAsk(seen, seen.take) + fee;
 
     deps.onStep?.("check");
     const first = await gate(deps, seen);
@@ -271,15 +305,9 @@ async function acceptNow(
 
     deps.onStep?.("accept");
     reachedFinalCall = true;
-    const res = await deps.accept(
-      seen.id,
-      seen.side,
-      seen.sellAmount,
-      seen.askAmount,
-      seen.feeBps,
-    );
+    const res = await deps.accept(seen);
     if (!res.ok) return fail("rejected", res.err);
-    return { ok: true, status: res.status };
+    return { ok: true, n: res.n, status: res.status };
   } catch (e) {
     return reachedFinalCall
       ? unknownOutcome(deps.me, e)
@@ -347,6 +375,8 @@ export type CreateDeps = {
   me: string;
   isProduction: () => Promise<boolean>;
   readConfig: () => Promise<DefiConfig>;
+  /** The offers where the person is maker or taker, read fresh. */
+  readMine: () => Promise<OfferView[]>;
   readBalance: (asset: Asset) => Promise<bigint>;
   readAllowance: (asset: Asset, nowMs: number) => Promise<bigint>;
   approve: (asset: Asset, amount: bigint, expiresAtNs: bigint) => Promise<void>;
@@ -451,12 +481,19 @@ async function createGate(
   deps: CreateDeps,
   input: CreateInput,
 ): Promise<{ ok: true; config: DefiConfig } | Failure> {
-  const [config, prod] = await Promise.all([
+  const [config, prod, mine] = await Promise.all([
     deps.readConfig(),
     deps.isProduction(),
+    deps.readMine(),
   ]);
   const c = checkConfig(config, prod);
   if (!c.ok) return c;
+  if (hasPendingPayment(mine, deps.me)) {
+    return fail(
+      "pending",
+      "You have a payment in progress. Wait for it to finish.",
+    );
+  }
   const problem = termsProblem(config, input);
   return problem ? fail("terms", problem) : { ok: true, config };
 }
