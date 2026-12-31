@@ -434,7 +434,15 @@ mixin (
     o.status := #Locked({ taker = caller; at = now2; stamp = Defi.stampOf(now2) });
     let failure = try {
       let f = await* dAsk(id, true);
-      switch (f) { case null { await* dPayout(id) }; case (?_) {} };
+      switch (f) {
+        case null {
+          // No confirmed answer: the same transfer is sent once more, so a lost reply does not
+          // leave the offer waiting. The ledger never executes it twice.
+          switch (o.status) { case (#Locked(_)) { ignore await* dAsk(id, false) }; case (_) {} };
+          await* dPayout(id);
+        };
+        case (?_) {};
+      };
       f;
     } finally { dUnlock(id) };
     switch (failure) {
@@ -573,6 +581,9 @@ mixin (
     let iSym = await* DefiLedger.symbolOf(Cfg.ICP_LEDGER);
     let iFee = await* DefiLedger.feeOf(Cfg.ICP_LEDGER);
     let ok = gSym == ?Cfg.GOLDAO_SYMBOL and gFee == ?Cfg.GOLDAO_FEE and iSym == ?Cfg.ICP_SYMBOL and iFee == ?Cfg.ICP_FEE;
+    let wrong = (gSym != null and gSym != ?Cfg.GOLDAO_SYMBOL) or (gFee != null and gFee != ?Cfg.GOLDAO_FEE) or (iSym != null and iSym != ?Cfg.ICP_SYMBOL) or (iFee != null and iFee != ?Cfg.ICP_FEE);
+    // A ledger that does not answer proves nothing: the desk stays as it was.
+    if (not ok and not wrong) return #err("The ledger did not answer. Nothing was changed.");
     defiState.ledgersChecked := ok;
     if (ok) {
       dEvent(0, #info, "ledgers_ok", "Both ledgers match the expected symbol and fee.");
