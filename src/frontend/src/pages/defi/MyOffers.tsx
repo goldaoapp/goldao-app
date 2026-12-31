@@ -174,7 +174,7 @@ function OfferRow({
           <span className={cn("font-mono text-xs", inkFaint)}>
             Rate {fmtRate(rateOf(o))} · {when}
           </span>
-          {isPending(o.status) && (
+          {(isPending(o.status) || o.status.__kind__ === "NeedsReview") && (
             <span className={cn("text-xs", inkMid)}>
               {statusInfo(o.status).help}
             </span>
