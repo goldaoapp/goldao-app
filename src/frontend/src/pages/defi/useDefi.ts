@@ -10,8 +10,13 @@ import {
   takerLegs,
 } from "@/lib/defi-format";
 import { getPoolQuote, getPoolRatio } from "@/lib/icpswap-quote";
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import {
+  keepPreviousData,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
 import type { OfferView, Side } from "../../backend";
 
 const KEY = "defi";
@@ -52,6 +57,9 @@ export function useDefiSummary() {
 /** Offers per page of the backend. */
 const PAGE_SIZE = 20;
 
+/** The pages after the first one are refreshed less often: the best offers are in the first. */
+const REST_REFRESH = 120_000;
+
 /** Pages read at most per side: the desk holds a limited number of offers. */
 const MAX_PAGES = 25;
 
@@ -63,9 +71,9 @@ export function useOpenOffers(side: Side) {
   const { actor } = useAuth();
   const page = (n: number) => ({
     queryKey: [KEY, "open", side, n],
-    queryFn: () => actor!.defiOpenOffers(side, BigInt(n)),
+    queryFn: () => actor!.defiBook(side, BigInt(n)),
     enabled: !!actor,
-    refetchInterval: REFRESH,
+    refetchInterval: n === 0 ? REFRESH : REST_REFRESH,
     placeholderData: keepPreviousData,
   });
   const first = useQuery(page(0));
@@ -81,9 +89,26 @@ export function useOpenOffers(side: Side) {
     ),
     total,
     isLoading: first.isLoading,
+    isLoadingRest: rest.some((r) => r.isLoading),
     // A failed refresh keeps the offers already shown; the error counts only when nothing was read yet.
     isError: first.isError && first.data === undefined,
+    // The offers shown are old: the last refresh did not get through.
+    isStale: first.isError && first.data !== undefined,
   };
+}
+
+/** Reads again the pages after the first one, which are otherwise refreshed less often. */
+export function useRefreshLaterPages() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (side: Side) => {
+      void queryClient.invalidateQueries({
+        queryKey: [KEY, "open", side],
+        predicate: (q) => q.queryKey[3] !== 0,
+      });
+    },
+    [queryClient],
+  );
 }
 
 /** Offers of the signed-in person, as maker or as taker. Empty when signed out. */
@@ -109,6 +134,31 @@ export function useWatchedOffer(id: bigint, active: boolean) {
     enabled: !!actor && active,
     select: (all: OfferView[]) => all.find((o) => o.id === id)?.status,
     refetchInterval: active ? 2_000 : false,
+  });
+}
+
+/**
+ * What happened with one part the person bought, read every two seconds while `active`. The desk
+ * answers from what it stored, so a payment is never reported as not made just because it is missing.
+ */
+export function useFillStatus(id: bigint, n: bigint, active: boolean) {
+  const { actor } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "fill", id.toString(), n.toString()],
+    queryFn: () => actor!.defiFillStatus(id, n),
+    enabled: !!actor && active,
+    refetchInterval: active ? 2_000 : false,
+  });
+}
+
+/** The parts the signed-in person bought. */
+export function useMyFills(enabled: boolean) {
+  const { actor, principalId } = useAuth();
+  return useQuery({
+    queryKey: [KEY, "fills", principalId],
+    queryFn: () => actor!.defiMyFills(),
+    enabled: !!actor && enabled,
+    refetchInterval: REFRESH,
   });
 }
 
@@ -197,7 +247,9 @@ export function useSwapQuotes(offers: OfferView[]): Array<bigint | null> {
  * A fresh ICPSwap quote for one offer, asked when the panel opens, and whether it is still being
  * fetched. A quote kept from before the panel opened is not used.
  */
-export function useSwapQuoteState(o: OfferView): {
+export function useSwapQuoteState(
+  o: Pick<OfferView, "side" | "sellAmount" | "askAmount">,
+): {
   quote: bigint | null;
   loading: boolean;
 } {
@@ -225,11 +277,13 @@ export function useSwapQuoteFor(
   asset: Asset,
   amount: bigint | null,
 ): { quote: bigint | null; loading: boolean } {
+  // A key of its own, so the panel never waits behind the quotes of the order book.
   const r = useQuery({
-    queryKey: [KEY, "quote", asset, (amount ?? 0n).toString()],
+    queryKey: [KEY, "quote-own", asset, (amount ?? 0n).toString()],
     queryFn: () => quote(asset, amount ?? 0n),
     enabled: amount !== null && amount > 0n,
     staleTime: 60_000,
+    refetchInterval: BOOK_QUOTE_MS,
     retry: false,
     refetchOnWindowFocus: false,
   });
