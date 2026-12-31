@@ -15,9 +15,9 @@ import { inkFaint, inkMid, panel } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import { LogIn, UserRound } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import { type OfferView, Side } from "../../backend";
-import { StatusChip, TokenLogo } from "./DefiBits";
-import { useMyOffers, useNow } from "./useDefi";
+import { type OfferView, Side, type TradeView } from "../../backend";
+import { Chip, StatusChip, TokenLogo } from "./DefiBits";
+import { useMyFills, useMyOffers, useNow } from "./useDefi";
 
 type Filter = "open" | "completed" | "cancelled";
 
@@ -43,6 +43,7 @@ export default function MyOffers({
 }) {
   const { isAuthenticated, login, principalId } = useAuth();
   const { data, isLoading, isError } = useMyOffers(isAuthenticated);
+  const { data: fillData, isError: fillError } = useMyFills(isAuthenticated);
   const nowMs = useNow();
   const [filter, setFilter] = useState<Filter>("open");
 
@@ -64,9 +65,16 @@ export default function MyOffers({
     );
   }
 
+  const fills = [...(fillData ?? [])].reverse();
+  // The desk lists own offers and payments in progress; what was bought comes with the trades.
   const offers = data ?? [];
-  const count = (f: Filter) => offers.filter((o) => filterOf(o) === f).length;
+  const count = (f: Filter) =>
+    offers.filter((o) => filterOf(o) === f).length +
+    (f === "completed" ? fills.length : 0);
   const shown = offers.filter((o) => filterOf(o) === filter);
+  const shownFills = filter === "completed" ? fills : [];
+  // The parts bought are still unknown; own sales are listed without them.
+  const unread = filter === "completed" && fillData === undefined;
 
   return (
     <div className={panel}>
@@ -104,7 +112,7 @@ export default function MyOffers({
         <p className="px-5 py-8 text-center font-mono text-xs text-[color:var(--term-warn)]">
           Could not load your offers. They refresh automatically.
         </p>
-      ) : shown.length === 0 ? (
+      ) : !unread && shown.length === 0 && shownFills.length === 0 ? (
         <p className={cn("px-5 py-8 text-center text-sm", inkFaint)}>
           {filter === "open"
             ? "No open offers"
@@ -114,6 +122,21 @@ export default function MyOffers({
         </p>
       ) : (
         <ul>
+          {unread && (
+            <li
+              className={cn(
+                "px-5 py-3 text-center font-mono text-xs",
+                fillError ? "text-[color:var(--term-warn)]" : inkFaint,
+              )}
+            >
+              {fillError
+                ? "Could not load your purchases. They refresh automatically."
+                : "Loading your purchases…"}
+            </li>
+          )}
+          {shownFills.map((f) => (
+            <FillRow key={`${f.offerId}-${f.n}`} fill={f} />
+          ))}
           {shown.map((o) => (
             <OfferRow
               key={o.id.toString()}
@@ -146,11 +169,21 @@ function OfferRow({
   const buys = maker ? o.side === Side.sellIcp : o.side === Side.sellGoldao;
   const done = o.status.__kind__ === "Completed";
   const verb = buys ? (done ? "Bought" : "Buy") : done ? "Sold" : "Sell";
-  const { goldao, icp } = goldaoIcp(o);
+  // Whoever takes a part sees the amounts of that part, not of the whole offer.
+  const terms =
+    !maker && o.part
+      ? { ...o, sellAmount: o.part.sell, askAmount: o.part.ask }
+      : o;
+  const { goldao, icp } = goldaoIcp(terms);
+  const soldAsset = o.side === Side.sellGoldao ? "GOLDAO" : "ICP";
+  const partly = maker && o.filled > 0n && !done;
+  const left = timeLeft(o.expiresAt, nowMs);
   const when =
-    o.status.__kind__ === "Open"
-      ? `Expires in ${timeLeft(o.expiresAt, nowMs)}`
-      : fmtDateNs(o.createdAt);
+    o.status.__kind__ !== "Open"
+      ? fmtDateNs(o.createdAt)
+      : left === "Expired" || left === "No expiry"
+        ? left
+        : `Expires in ${left}`;
   return (
     <li className="flex flex-col gap-2 border-t border-[color:var(--term-border-faint)] px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
       <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -172,8 +205,24 @@ function OfferRow({
             <span className="font-mono">{fmtAmount(icp, "ICP")} ICP</span>
           </span>
           <span className={cn("font-mono text-xs", inkFaint)}>
-            Rate {fmtRate(rateOf(o))} · {when}
+            Rate {fmtRate(rateOf(terms))} · {when}
           </span>
+          {partly && (
+            <span className="flex flex-col gap-1">
+              <span className={cn("font-mono text-xs", inkMid)}>
+                Sold {fmtAmount(o.filled, soldAsset)} of{" "}
+                {fmtAmount(o.sellAmount, soldAsset)} {soldAsset}
+              </span>
+              <span className="h-1.5 max-w-56 overflow-hidden rounded-full bg-[var(--term-border-faint)]">
+                <span
+                  className="block h-1.5 bg-[var(--term-gold)]"
+                  style={{
+                    width: `${Number((o.filled * 100n) / o.sellAmount)}%`,
+                  }}
+                />
+              </span>
+            </span>
+          )}
           {(isPending(o.status) || o.status.__kind__ === "NeedsReview") && (
             <span className={cn("text-xs", inkMid)}>
               {statusInfo(o.status).help}
@@ -185,6 +234,29 @@ function OfferRow({
         <StatusChip status={o.status} />
         {action?.(o)}
       </div>
+    </li>
+  );
+}
+
+/** One part the person bought, whatever happened later with the rest of the offer. */
+function FillRow({ fill }: { fill: TradeView }) {
+  const buys = fill.side === Side.sellGoldao;
+  return (
+    <li className="flex flex-col gap-2 border-t border-[color:var(--term-border-faint)] px-4 py-4 sm:flex-row sm:items-center sm:gap-4 sm:px-5">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[15px] font-semibold text-[color:var(--term-ink)]">
+          {buys ? "Bought" : "Sold"}{" "}
+          <span className="font-mono">
+            {fmtAmount(fill.goldao, "GOLDAO")} GOLDAO
+          </span>{" "}
+          <span className={cn("font-normal", inkFaint)}>for</span>{" "}
+          <span className="font-mono">{fmtAmount(fill.icp, "ICP")} ICP</span>
+        </span>
+        <span className={cn("font-mono text-xs", inkFaint)}>
+          Offer #{fill.offerId.toString()} · {fmtDateNs(fill.at)}
+        </span>
+      </div>
+      <Chip tone="good">Completed</Chip>
     </li>
   );
 }
