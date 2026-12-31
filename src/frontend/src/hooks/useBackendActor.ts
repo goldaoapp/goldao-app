@@ -14,6 +14,9 @@ interface EnvConfig {
 
 let envPromise: Promise<EnvConfig> | null = null;
 
+/** Wait before building the actor again when the app settings could not be read. */
+const RETRY_MS = 5_000;
+
 export async function loadEnv(): Promise<EnvConfig> {
   const canisterId = process.env.CANISTER_ID_BACKEND as string | undefined;
   const network = process.env.DFX_NETWORK as string | undefined;
@@ -22,8 +25,15 @@ export async function loadEnv(): Promise<EnvConfig> {
 
   if (!envPromise) {
     envPromise = fetch(`${location.origin}/env.json`, { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<EnvConfig>) : {}))
-      .catch(() => ({}) as EnvConfig);
+      .then((r) => {
+        if (!r.ok) throw new Error("env.json not available");
+        return r.json() as Promise<EnvConfig>;
+      })
+      .catch(() => {
+        // A failed read is not kept, so the next call asks again.
+        envPromise = null;
+        return {} as EnvConfig;
+      });
   }
   return envPromise;
 }
@@ -54,6 +64,7 @@ export function useBackendActor() {
   const [built, setBuilt] = useState<Built | null>(null);
   const [isFetching, setIsFetching] = useState(true);
   const builtRef = useRef<Built | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (builtRef.current?.key === key) {
@@ -61,6 +72,12 @@ export function useBackendActor() {
       return;
     }
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    const retryLater = () => {
+      if (cancelled) return;
+      setIsFetching(false);
+      retryTimer = setTimeout(() => setAttempt(attempt + 1), RETRY_MS);
+    };
 
     async function build() {
       setIsFetching(true);
@@ -71,7 +88,7 @@ export function useBackendActor() {
         const isLocal = network === "local";
 
         if (!canisterId || canisterId === "undefined") {
-          if (!cancelled) setIsFetching(false);
+          retryLater();
           return;
         }
 
@@ -109,15 +126,16 @@ export function useBackendActor() {
           setIsFetching(false);
         }
       } catch {
-        if (!cancelled) setIsFetching(false);
+        retryLater();
       }
     }
 
     void build();
     return () => {
       cancelled = true;
+      if (retryTimer !== null) clearTimeout(retryTimer);
     };
-  }, [identity, key]);
+  }, [identity, key, attempt]);
 
   return { actor: built?.key === key ? built.actor : null, isFetching };
 }
