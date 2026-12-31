@@ -189,7 +189,13 @@ module {
     let after = before + sell;
     let ask : Nat = askUpTo(o, after) - askUpTo(o, before);
     let swap : Nat = if (paysSwapFee(o)) after * Cfg.SWAP_FEE_BPS / 10_000 - before * Cfg.SWAP_FEE_BPS / 10_000 else 0;
-    { n; sell; ask; swap };
+    { n; sell; ask; swap; askFee = feeOf(askAsset(o.side)); sellFee = feeOf(sellAsset(o.side)) };
+  };
+
+  // The part with the current fee of the release. Only for a release that was never attempted, or
+  // that is known not to have happened.
+  public func withCurrentSellFee(o : Offer, part : Types.Part) : Types.Part {
+    { part with sellFee = feeOf(sellAsset(o.side)) };
   };
 
   // Smallest part of this offer: the minimum of each asset and 1/MAX_PARTS of the offer.
@@ -216,8 +222,8 @@ module {
 
   // What the buyer of a part receives from the escrow: the part minus the ledger fee and its share of
   // the swap fee, which stays in the escrow.
-  public func payoutAmount(o : Offer, part : Types.Part) : Nat {
-    let cost = feeOf(sellAsset(o.side)) + part.swap;
+  public func payoutAmount(part : Types.Part) : Nat {
+    let cost = part.sellFee + part.swap;
     if (part.sell > cost) part.sell - cost else 0;
   };
 
@@ -253,36 +259,36 @@ module {
       from = Icrc.account(taker);
       to = Icrc.account(o.maker);
       amount = part.ask;
-      fee = ?feeOf(askAsset(o.side));
+      fee = ?part.askFee;
       memo = ?memo(o.id, #ask, part.n);
       created_at_time = ?stamp;
     };
   };
 
-  func escrowTransfer(o : Offer, to : Icrc.Account, amount : Nat, memo : Blob, stamp : Nat64) : Icrc.TransferArgs {
+  func escrowTransfer(o : Offer, to : Icrc.Account, amount : Nat, fee : Nat, memo : Blob, stamp : Nat64) : Icrc.TransferArgs {
     {
       from_subaccount = ?escrowSub(o.id);
       to;
       amount;
-      fee = ?feeOf(sellAsset(o.side));
+      fee = ?fee;
       memo = ?memo;
       created_at_time = ?stamp;
     };
   };
 
   public func payoutArgs(o : Offer, part : Types.Part, taker : Principal, stamp : Nat64) : Icrc.TransferArgs {
-    escrowTransfer(o, Icrc.account(taker), payoutAmount(o, part), memo(o.id, #payout, part.n), stamp);
+    escrowTransfer(o, Icrc.account(taker), payoutAmount(part), part.sellFee, memo(o.id, #payout, part.n), stamp);
   };
 
   public func refundArgs(o : Offer, stamp : Nat64) : Icrc.TransferArgs {
-    escrowTransfer(o, Icrc.account(o.maker), refundAmount(o), memo(o.id, #refund, 0), stamp);
+    escrowTransfer(o, Icrc.account(o.maker), refundAmount(o), feeOf(sellAsset(o.side)), memo(o.id, #refund, 0), stamp);
   };
 
   // The swap fee goes to the fixed treasury account, minus the ledger fee of this transfer.
   public func swapFeeArgs(o : Offer, stamp : Nat64) : Icrc.TransferArgs {
     let fee = feeOf(sellAsset(o.side));
     let amount = if (o.swapHeld > fee) o.swapHeld - fee else 0;
-    escrowTransfer(o, Icrc.account(Principal.fromText(Cfg.TREASURY)), amount, swapFeeMemo(o.id), stamp);
+    escrowTransfer(o, Icrc.account(Principal.fromText(Cfg.TREASURY)), amount, fee, swapFeeMemo(o.id), stamp);
   };
 
   // Time
@@ -397,8 +403,10 @@ module {
     { offers = slice; total = sorted.size() };
   };
 
+  // Offers made by `p`, and those where a payment of `p` is in progress or under review. What `p`
+  // already bought is listed with the trades.
   public func offersOf(st : DefiState, p : Principal) : [Types.OfferView] {
-    let mine = st.offers.values().toArray().filter(func(o) { o.maker == p or takerOf(o.status) == ?p });
+    let mine = st.offers.values().toArray().filter(func(o) { o.maker == p or (partIn(o.status) != null and takerOf(o.status) == ?p) });
     Array.tabulate(mine.size(), func(i) { offerView(mine[mine.size() - 1 - i]) });
   };
 
