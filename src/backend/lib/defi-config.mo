@@ -32,10 +32,15 @@ module {
   public let MAX_ACTIVE_OFFERS : Nat = 500;
   public let MAX_ACTIVE_PER_PRINCIPAL : Nat = 10;
   public let MAX_RECORDS : Nat = 1_000;
-  public let MAX_TRADES : Nat = 200;
+  public let MAX_TRADES : Nat = 1_000;
   public let MAX_EVENTS : Nat = 200;
-  public let MAX_LOG : Nat = 500;
+  public let MAX_LOG : Nat = 1_000;
   public let PAGE_SIZE : Nat = 20;
+
+  // A part is never smaller than the offer divided by this, so one offer makes a bounded history.
+  public let MAX_PARTS : Nat = 100;
+  // Part numbers without payment remembered per offer.
+  public let MAX_UNPAID : Nat = 20;
 
   // Offer lifetime: from one hour to one year. Every offer expires.
   public let MIN_EXPIRY_NS : Int = 3_600_000_000_000;
