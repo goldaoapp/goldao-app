@@ -10,8 +10,10 @@ module {
   public type Leg = { #deposit; #ask; #payout; #refund };
 
   // One part of an offer while it is being bought. Fixed when the offer is locked, so every retry
-  // sends the same amounts. `n` is 0 only for a payment that was in progress before parts existed.
-  public type Part = { n : Nat; sell : Nat; ask : Nat; swap : Nat };
+  // sends the same amounts and ledger fees. `n` is 0 only for a payment that was in progress before
+  // parts existed. `askFee` is the ledger fee of the payment to the maker and `sellFee` the one of
+  // the release to the taker.
+  public type Part = { n : Nat; sell : Nat; ask : Nat; swap : Nat; askFee : Nat; sellFee : Nat };
 
   // The status carries its own data, so a state without its data cannot exist.
   // A stamp is the created_at_time of the leg in progress. It is fixed before the first attempt
@@ -57,7 +59,7 @@ module {
     askBlock : Nat;
     payoutBlock : Nat;
     n : Nat;
-    // Not known for trades made before parts existed.
+    // Not known for some trades made before parts existed.
     taker : ?Principal;
   };
 
