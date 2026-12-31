@@ -7,7 +7,7 @@ import { inkMid, panel } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import { ArrowLeftRight, ChevronDown, Plus, TriangleAlert } from "lucide-react";
 import { useState } from "react";
-import { type OfferView, PauseReason, Side } from "../../backend";
+import { type OfferView, PauseReason } from "../../backend";
 import { AdminSessionLock } from "../game/AdminSessionLock";
 import AcceptDialog from "./AcceptDialog";
 import AdminPanel from "./AdminPanel";
@@ -15,7 +15,7 @@ import CancelButton from "./CancelButton";
 import CreateOfferDialog from "./CreateOfferDialog";
 import DefiKpis from "./DefiKpis";
 import MyOffers from "./MyOffers";
-import OfferBook from "./OfferBook";
+import SwapMarket from "./SwapMarket";
 import TradeHistory from "./TradeHistory";
 import WalletTab from "./WalletTab";
 import { useDefiConfig, useIsProduction, useMyOffers } from "./useDefi";
@@ -53,7 +53,10 @@ export default function DefiPage() {
   const { data: config } = useDefiConfig();
   const { data: isProduction } = useIsProduction();
   const { data: mine } = useMyOffers(isAuthenticated);
-  const [accepting, setAccepting] = useState<OfferView | null>(null);
+  const [accepting, setAccepting] = useState<{
+    offer: OfferView;
+    take: bigint;
+  } | null>(null);
   const [creating, setCreating] = useState(false);
 
   // Own offers waiting on a transfer, or past their expiry, are pushed forward while the page is open.
@@ -87,29 +90,10 @@ export default function DefiPage() {
   const closed = notice !== null;
   const startCreate = () => (isAuthenticated ? setCreating(true) : login());
 
-  const takeButton = (o: OfferView) => (
-    <Button
-      className="h-9 min-w-16"
-      disabled={closed}
-      onClick={() => (isAuthenticated ? setAccepting(o) : login())}
-      data-ocid="defi.offer.take"
-    >
-      {isAuthenticated
-        ? o.side === Side.sellGoldao
-          ? "Buy"
-          : "Sell"
-        : "Sign in"}
-    </Button>
-  );
-
   const mineAction = (o: OfferView) =>
     o.maker.toText() === principalId && o.status.__kind__ === "Open" ? (
       <CancelButton offer={o} />
     ) : null;
-
-  // In the order book the own offers get Cancel, every other offer gets Buy or Sell.
-  const bookAction = (o: OfferView) =>
-    o.maker.toText() === principalId ? mineAction(o) : takeButton(o);
 
   return (
     <section className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 pb-28 sm:gap-4 sm:px-6 sm:py-6 lg:px-10 sm:pb-28 md:pb-8">
@@ -151,7 +135,7 @@ export default function DefiPage() {
         <div className="flex items-center justify-between gap-3">
           <TabsList>
             <TabsTrigger value="market" data-ocid="defi.tab.market">
-              Market
+              Swap
             </TabsTrigger>
             <TabsTrigger value="mine" data-ocid="defi.tab.mine">
               My offers
@@ -172,7 +156,7 @@ export default function DefiPage() {
             onClick={startCreate}
             disabled={closed}
             aria-label="Create offer"
-            className="shrink-0"
+            className="h-12 shrink-0 rounded-xl bg-[#5b3da8] px-5 text-base font-semibold text-white shadow-[0_6px_18px_rgba(91,61,168,0.35)] hover:bg-[#4d3391]"
             data-ocid="defi.create.open"
           >
             <Plus className="size-4 min-[420px]:mr-1.5" aria-hidden="true" />
@@ -182,7 +166,14 @@ export default function DefiPage() {
         </div>
 
         <TabsContent value="market" className="flex flex-col gap-4">
-          <OfferBook me={principalId} action={bookAction} />
+          <SwapMarket
+            me={principalId}
+            closed={closed || !!blocked}
+            isAuthenticated={isAuthenticated}
+            login={login}
+            mineAction={mineAction}
+            onTake={(offer, take) => setAccepting({ offer, take })}
+          />
           <details className={cn(panel, "group")}>
             <summary
               className={cn(
@@ -244,7 +235,11 @@ export default function DefiPage() {
         )}
       </Tabs>
 
-      <AcceptDialog offer={accepting} onClose={() => setAccepting(null)} />
+      <AcceptDialog
+        offer={accepting?.offer ?? null}
+        take={accepting?.take}
+        onClose={() => setAccepting(null)}
+      />
       <CreateOfferDialog open={creating} onClose={() => setCreating(false)} />
     </section>
   );
