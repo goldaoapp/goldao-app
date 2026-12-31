@@ -1,148 +1,347 @@
-import Icrc "icrc";
-import Array "mo:core/Array";
-import Nat64 "mo:core/Nat64";
-import Principal "mo:core/Principal";
-import Types "../types/defi";
+/**
+ * Reads one block of the GOLDAO or ICP ledger, to check the taker payment of a desk offer before an
+ * admin confirms it. Read only: nothing here signs or sends anything.
+ *
+ * GOLDAO (SNS ledger): get_transactions, following the archive callback when the block is archived.
+ * ICP ledger: query_blocks, following the archive callback; accounts are AccountIdentifiers, which
+ * the ledger itself computes with account_identifier.
+ */
 
-// Reads one transfer from a ledger block, so a payment an admin reports can be checked on the
-// ledger itself before any funds move. GOLDAO is an ICRC ledger read with get_transactions; ICP is
-// read with query_blocks, and its accounts are account identifiers computed by the ledger itself.
-// Archived blocks are read through the archive callback the ledger returns.
-module {
-  public type Asset = Types.Asset;
+import { Actor, HttpAgent } from "@dfinity/agent";
+import { IDL } from "@dfinity/candid";
+import { Principal } from "@icp-sdk/core/principal";
+import type { OfferView } from "../backend";
+import { DEFI_CANISTER, DEFI_SPENDER_SUB } from "./defi-actions";
+import { type Asset, takerLegs } from "./defi-format";
+import { GOLDAO_LEDGER, ICP_LEDGER } from "./goldao-ledger";
 
-  // A payment as it must appear in the block.
-  public type Expected = {
-    from : Icrc.Account;
-    to : Icrc.Account;
-    spender : Icrc.Account;
-    amount : Nat;
-    memo : Blob;
-  };
+const HOST = "https://icp-api.io";
 
-  public type Result = { #ok; #mismatch : Text; #noAnswer };
+/** A transfer read from a ledger block. Accounts are principal text (GOLDAO) or hex (ICP). */
+export type BlockTransfer = {
+  from: string;
+  to: string;
+  spender: string | null;
+  amount: bigint;
+  memo: string | null;
+};
 
-  // ICRC ledger. Only the fields read here are declared; the rest of each record is ignored.
-  type TxRequest = { start : Nat; length : Nat };
-  type IcrcTransfer = { from : Icrc.Account; to : Icrc.Account; amount : Nat; memo : ?Blob; spender : ?Icrc.Account };
-  type IcrcTx = { transfer : ?IcrcTransfer };
-  type TxRange = { transactions : [IcrcTx] };
-  type TxResponse = {
-    first_index : Nat;
-    transactions : [IcrcTx];
-    archived_transactions : [{ start : Nat; length : Nat; callback : shared query TxRequest -> async TxRange }];
-  };
-  type IcrcLedger = actor { get_transactions : shared query TxRequest -> async TxResponse };
+export type BlockCheck = {
+  label: string;
+  expected: string;
+  found: string;
+  ok: boolean;
+};
 
-  // ICP ledger. An operation of another kind than a transfer is read as null.
-  type Tokens = { e8s : Nat64 };
-  type IcpOperation = { #Transfer : { from : Blob; to : Blob; amount : Tokens; spender : ?Blob } };
-  type IcpBlock = { transaction : { icrc1_memo : ?Blob; operation : ?IcpOperation } };
-  type BlocksArgs = { start : Nat64; length : Nat64 };
-  type ArchiveResult = { #Ok : { blocks : [IcpBlock] }; #Err : Any };
-  type BlocksResponse = {
-    first_block_index : Nat64;
-    blocks : [IcpBlock];
-    archived_blocks : [{ start : Nat64; length : Nat64; callback : shared query BlocksArgs -> async ArchiveResult }];
-  };
-  type IcpLedger = actor {
-    query_blocks : shared query BlocksArgs -> async BlocksResponse;
-    account_identifier : shared query Icrc.Account -> async Blob;
-  };
+// GOLDAO (ICRC-1 SNS ledger). Only the fields read here are declared; Candid ignores the rest.
+const IcrcAccount = IDL.Record({
+  owner: IDL.Principal,
+  subaccount: IDL.Opt(IDL.Vec(IDL.Nat8)),
+});
+const IcrcTransfer = IDL.Record({
+  from: IcrcAccount,
+  to: IcrcAccount,
+  amount: IDL.Nat,
+  memo: IDL.Opt(IDL.Vec(IDL.Nat8)),
+  spender: IDL.Opt(IcrcAccount),
+});
+const IcrcTransaction = IDL.Record({
+  kind: IDL.Text,
+  transfer: IDL.Opt(IcrcTransfer),
+});
+const GetTxRequest = IDL.Record({ start: IDL.Nat, length: IDL.Nat });
+const TxRange = IDL.Record({ transactions: IDL.Vec(IcrcTransaction) });
+const IcrcArchiveFn = IDL.Func([GetTxRequest], [TxRange], ["query"]);
+const GetTxResponse = IDL.Record({
+  first_index: IDL.Nat,
+  transactions: IDL.Vec(IcrcTransaction),
+  archived_transactions: IDL.Vec(
+    IDL.Record({ start: IDL.Nat, length: IDL.Nat, callback: IcrcArchiveFn }),
+  ),
+});
+const icrcLedgerIdl: IDL.InterfaceFactory = () =>
+  IDL.Service({
+    get_transactions: IDL.Func([GetTxRequest], [GetTxResponse], ["query"]),
+  });
+const icrcArchiveIdl =
+  (method: string): IDL.InterfaceFactory =>
+  () =>
+    IDL.Service({ [method]: IcrcArchiveFn });
 
-  // One form for both ledgers: an ICRC account as its owner and its 32-byte subaccount, an ICP
-  // account as its account identifier.
-  type Found = { from : Blob; to : Blob; spender : ?Blob; amount : Nat; memo : ?Blob };
+// ICP ledger.
+const Tokens = IDL.Record({ e8s: IDL.Nat64 });
+const IcpOperation = IDL.Variant({
+  Mint: IDL.Record({ to: IDL.Vec(IDL.Nat8), amount: Tokens }),
+  Burn: IDL.Record({
+    from: IDL.Vec(IDL.Nat8),
+    spender: IDL.Opt(IDL.Vec(IDL.Nat8)),
+    amount: Tokens,
+  }),
+  Transfer: IDL.Record({
+    from: IDL.Vec(IDL.Nat8),
+    to: IDL.Vec(IDL.Nat8),
+    amount: Tokens,
+    fee: Tokens,
+    spender: IDL.Opt(IDL.Vec(IDL.Nat8)),
+  }),
+  Approve: IDL.Record({
+    from: IDL.Vec(IDL.Nat8),
+    spender: IDL.Vec(IDL.Nat8),
+    allowance_e8s: IDL.Int,
+    allowance: Tokens,
+    fee: Tokens,
+    expires_at: IDL.Opt(IDL.Record({ timestamp_nanos: IDL.Nat64 })),
+    expected_allowance: IDL.Opt(Tokens),
+  }),
+});
+const IcpBlock = IDL.Record({
+  transaction: IDL.Record({
+    icrc1_memo: IDL.Opt(IDL.Vec(IDL.Nat8)),
+    operation: IDL.Opt(IcpOperation),
+  }),
+});
+const GetBlocksArgs = IDL.Record({ start: IDL.Nat64, length: IDL.Nat64 });
+const IcpArchiveResult = IDL.Variant({
+  Ok: IDL.Record({ blocks: IDL.Vec(IcpBlock) }),
+  Err: IDL.Reserved,
+});
+const IcpArchiveFn = IDL.Func([GetBlocksArgs], [IcpArchiveResult], ["query"]);
+const QueryBlocksResponse = IDL.Record({
+  first_block_index: IDL.Nat64,
+  blocks: IDL.Vec(IcpBlock),
+  archived_blocks: IDL.Vec(
+    IDL.Record({ start: IDL.Nat64, length: IDL.Nat64, callback: IcpArchiveFn }),
+  ),
+});
+const icpLedgerIdl: IDL.InterfaceFactory = () =>
+  IDL.Service({
+    query_blocks: IDL.Func([GetBlocksArgs], [QueryBlocksResponse], ["query"]),
+    account_identifier: IDL.Func([IcrcAccount], [IDL.Vec(IDL.Nat8)], ["query"]),
+  });
+const icpArchiveIdl =
+  (method: string): IDL.InterfaceFactory =>
+  () =>
+    IDL.Service({ [method]: IcpArchiveFn });
 
-  func accountKey(a : Icrc.Account) : Blob {
-    let sub : [Nat8] = switch (a.subaccount) { case (?s) s.toArray(); case null Array.repeat<Nat8>(0, 32) };
-    a.owner.toBlob().toArray().concat(sub).toBlob();
-  };
-
-  func readIcrc(ledgerId : Text, index : Nat) : async* ?(?Found) {
-    let ledger = actor (ledgerId) : IcrcLedger;
-    let r = try { await ledger.get_transactions({ start = index; length = 1 }) } catch (_) { return null };
-    var txs = r.transactions;
-    if (not (txs.size() > 0 and r.first_index == index)) {
-      txs := [];
-      for (a in r.archived_transactions.values()) {
-        if (a.start <= index and index < a.start + a.length) {
-          txs := try { (await a.callback({ start = index; length = 1 })).transactions } catch (_) { return null };
-        };
-      };
-    };
-    if (txs.size() == 0) return ?null;
-    switch (txs[0].transfer) {
-      case null ?null;
-      case (?t) ??{
-        from = accountKey(t.from);
-        to = accountKey(t.to);
-        spender = switch (t.spender) { case (?s) ?accountKey(s); case null null };
-        amount = t.amount;
-        memo = t.memo;
-      };
-    };
-  };
-
-  func readIcp(ledgerId : Text, index : Nat) : async* ?(?Found) {
-    if (index >= 18_446_744_073_709_551_616) return ?null;
-    let at = index.toNat64();
-    let ledger = actor (ledgerId) : IcpLedger;
-    let r = try { await ledger.query_blocks({ start = at; length = 1 }) } catch (_) { return null };
-    var blocks = r.blocks;
-    if (not (blocks.size() > 0 and r.first_block_index == at)) {
-      blocks := [];
-      for (a in r.archived_blocks.values()) {
-        if (a.start <= at and at < a.start + a.length) {
-          let res = try { await a.callback({ start = at; length = 1 }) } catch (_) { return null };
-          switch (res) { case (#Ok(b)) blocks := b.blocks; case (#Err(_)) return null };
-        };
-      };
-    };
-    if (blocks.size() == 0) return ?null;
-    let b = blocks[0];
-    switch (b.transaction.operation) {
-      case (?#Transfer(t)) ??{ from = t.from; to = t.to; spender = t.spender; amount = t.amount.e8s.toNat(); memo = b.transaction.icrc1_memo };
-      case null ?null;
-    };
-  };
-
-  // The accounts of the expected payment in the form the block uses.
-  func expectedKeys(asset : Asset, ledgerId : Text, e : Expected) : async* ?(Blob, Blob, Blob) {
-    switch (asset) {
-      case (#goldao) ?(accountKey(e.from), accountKey(e.to), accountKey(e.spender));
-      case (#icp) {
-        let ledger = actor (ledgerId) : IcpLedger;
-        try {
-          let f = ledger.account_identifier(e.from);
-          let t = ledger.account_identifier(e.to);
-          let s = ledger.account_identifier(e.spender);
-          ?(await f, await t, await s);
-        } catch (_) { null };
-      };
-    };
-  };
-
-  // Whether block `index` of the ledger holds exactly the expected payment.
-  public func check(asset : Asset, ledgerId : Text, index : Nat, e : Expected) : async* Result {
-    let read = switch (asset) {
-      case (#goldao) await* readIcrc(ledgerId, index);
-      case (#icp) await* readIcp(ledgerId, index);
-    };
-    let found = switch (read) {
-      case null return #noAnswer;
-      case (?null) return #mismatch("There is no transfer in this block.");
-      case (??f) f;
-    };
-    let (from, to, spender) = switch (await* expectedKeys(asset, ledgerId, e)) {
-      case null return #noAnswer;
-      case (?k) k;
-    };
-    if (found.from != from) return #mismatch("The block is not a payment from the taker.");
-    if (found.to != to) return #mismatch("The block is not a payment to the maker.");
-    if (found.amount != e.amount) return #mismatch("The amount in the block is not the amount asked.");
-    if (found.spender != ?spender) return #mismatch("The block was not taken by the desk.");
-    if (found.memo != ?e.memo) return #mismatch("The memo in the block is not the one of this offer.");
-    #ok;
+type Opt<T> = [] | [T];
+type RawAccount = { owner: Principal; subaccount: Opt<Uint8Array | number[]> };
+type RawIcrcTransfer = {
+  from: RawAccount;
+  to: RawAccount;
+  amount: bigint;
+  memo: Opt<Uint8Array | number[]>;
+  spender: Opt<RawAccount>;
+};
+type RawIcrcTx = { kind: string; transfer: Opt<RawIcrcTransfer> };
+type RawIcpOp = {
+  Transfer?: {
+    from: Uint8Array | number[];
+    to: Uint8Array | number[];
+    amount: { e8s: bigint };
+    spender: Opt<Uint8Array | number[]>;
   };
 };
+type RawIcpBlock = {
+  transaction: {
+    icrc1_memo: Opt<Uint8Array | number[]>;
+    operation: Opt<RawIcpOp>;
+  };
+};
+type Callback = [{ toText(): string }, string];
+
+let agentPromise: Promise<HttpAgent> | null = null;
+const agent = () => {
+  if (!agentPromise) agentPromise = HttpAgent.create({ host: HOST });
+  return agentPromise;
+};
+const actor = async <T>(idl: IDL.InterfaceFactory, canisterId: string) =>
+  Actor.createActor(idl, { agent: await agent(), canisterId }) as unknown as T;
+
+const hex = (b: Uint8Array | number[]) =>
+  Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+const memoText = (m: Opt<Uint8Array | number[]>): string | null => {
+  if (m.length === 0) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      Uint8Array.from(m[0]),
+    );
+  } catch {
+    return `0x${hex(m[0])}`;
+  }
+};
+const isDefaultSub = (s: Opt<Uint8Array | number[]>) =>
+  s.length === 0 || Array.from(s[0]).every((x) => x === 0);
+const accountText = (a: RawAccount): string =>
+  isDefaultSub(a.subaccount)
+    ? a.owner.toText()
+    : `${a.owner.toText()}.${hex(a.subaccount[0] as Uint8Array)}`;
+
+async function goldaoTransfer(index: bigint): Promise<BlockTransfer | null> {
+  type Ledger = {
+    get_transactions: (r: { start: bigint; length: bigint }) => Promise<{
+      first_index: bigint;
+      transactions: RawIcrcTx[];
+      archived_transactions: {
+        start: bigint;
+        length: bigint;
+        callback: Callback;
+      }[];
+    }>;
+  };
+  const ledger = await actor<Ledger>(icrcLedgerIdl, GOLDAO_LEDGER);
+  const r = await ledger.get_transactions({ start: index, length: 1n });
+  let tx: RawIcrcTx | undefined;
+  if (r.transactions.length > 0 && r.first_index === index) {
+    tx = r.transactions[0];
+  } else {
+    const range = r.archived_transactions.find(
+      (a) => a.start <= index && index < a.start + a.length,
+    );
+    if (!range) return null;
+    const [canister, method] = range.callback;
+    const archive = await actor<
+      Record<string, (q: unknown) => Promise<{ transactions: RawIcrcTx[] }>>
+    >(icrcArchiveIdl(method), canister.toText());
+    tx = (await archive[method]({ start: index, length: 1n })).transactions[0];
+  }
+  const t = tx?.transfer[0];
+  if (!t) return null;
+  return {
+    from: accountText(t.from),
+    to: accountText(t.to),
+    spender: t.spender.length ? accountText(t.spender[0]) : null,
+    amount: t.amount,
+    memo: memoText(t.memo),
+  };
+}
+
+async function icpTransfer(index: bigint): Promise<BlockTransfer | null> {
+  type Ledger = {
+    query_blocks: (r: { start: bigint; length: bigint }) => Promise<{
+      first_block_index: bigint;
+      blocks: RawIcpBlock[];
+      archived_blocks: { start: bigint; length: bigint; callback: Callback }[];
+    }>;
+  };
+  const ledger = await actor<Ledger>(icpLedgerIdl, ICP_LEDGER);
+  const r = await ledger.query_blocks({ start: index, length: 1n });
+  let block: RawIcpBlock | undefined;
+  if (r.blocks.length > 0 && r.first_block_index === index) {
+    block = r.blocks[0];
+  } else {
+    const range = r.archived_blocks.find(
+      (a) => a.start <= index && index < a.start + a.length,
+    );
+    if (!range) return null;
+    const [canister, method] = range.callback;
+    const archive = await actor<
+      Record<
+        string,
+        (q: unknown) => Promise<{ Ok?: { blocks: RawIcpBlock[] } }>
+      >
+    >(icpArchiveIdl(method), canister.toText());
+    block = (await archive[method]({ start: index, length: 1n })).Ok?.blocks[0];
+  }
+  const op = block?.transaction.operation[0]?.Transfer;
+  if (!block || !op) return null;
+  return {
+    from: hex(op.from),
+    to: hex(op.to),
+    spender: op.spender.length ? hex(op.spender[0]) : null,
+    amount: op.amount.e8s,
+    memo: memoText(block.transaction.icrc1_memo),
+  };
+}
+
+/** The transfer recorded in block `index` of the ledger of `asset`, or null when there is none. */
+export function readTransfer(
+  asset: Asset,
+  index: bigint,
+): Promise<BlockTransfer | null> {
+  return asset === "GOLDAO" ? goldaoTransfer(index) : icpTransfer(index);
+}
+
+/** How the accounts of an ask payment are written in the block of each ledger. */
+async function expectedAccounts(asset: Asset, offer: OfferView) {
+  const taker = offer.taker?.toText() ?? "";
+  const maker = offer.maker.toText();
+  const spender = `${DEFI_CANISTER}.${hex(DEFI_SPENDER_SUB)}`;
+  if (asset === "GOLDAO") return { taker, maker, spender };
+  type Ledger = {
+    account_identifier: (a: RawAccount) => Promise<Uint8Array | number[]>;
+  };
+  const ledger = await actor<Ledger>(icpLedgerIdl, ICP_LEDGER);
+  const id = async (owner: string, sub?: Uint8Array) =>
+    hex(
+      await ledger.account_identifier({
+        owner: Principal.fromText(owner),
+        subaccount: sub ? [sub] : [],
+      }),
+    );
+  if (!offer.taker)
+    return {
+      taker: "",
+      maker: await id(maker),
+      spender: await id(DEFI_CANISTER, DEFI_SPENDER_SUB),
+    };
+  const [t, m, s] = await Promise.all([
+    id(taker),
+    id(maker),
+    id(DEFI_CANISTER, DEFI_SPENDER_SUB),
+  ]);
+  return { taker: t, maker: m, spender: s };
+}
+
+/**
+ * Compares block `index` with the payment the taker of `offer` had to make: from the taker to the
+ * maker, the asked amount, taken by the desk, with the memo of the ask leg.
+ */
+export async function checkAskBlock(
+  offer: OfferView,
+  index: bigint,
+): Promise<{ checks: BlockCheck[]; ok: boolean }> {
+  const { pay } = takerLegs(offer);
+  // The payment in review is the one of a part: its own amount and memo.
+  const part = offer.part;
+  const amount = part ? part.ask : pay.amount;
+  const [found, want] = await Promise.all([
+    readTransfer(pay.asset, index),
+    expectedAccounts(pay.asset, offer),
+  ]);
+  const n = part && part.n > 0n ? part.n.toString() : "";
+  const memo = `d${offer.id.toString()}:a${n}`;
+  const none = "no transfer in this block";
+  const checks: BlockCheck[] = [
+    {
+      label: "From (taker)",
+      expected: want.taker,
+      found: found?.from ?? none,
+      ok: !!found && want.taker !== "" && found.from === want.taker,
+    },
+    {
+      label: "To (maker)",
+      expected: want.maker,
+      found: found?.to ?? none,
+      ok: !!found && found.to === want.maker,
+    },
+    {
+      label: "Amount",
+      expected: amount.toString(),
+      found: found ? found.amount.toString() : none,
+      ok: !!found && found.amount === amount,
+    },
+    {
+      label: "Taken by the desk",
+      expected: want.spender,
+      found: found?.spender ?? none,
+      ok: !!found && found.spender === want.spender,
+    },
+    {
+      label: "Memo",
+      expected: memo,
+      found: found?.memo ?? none,
+      ok: !!found && found.memo === memo,
+    },
+  ];
+  return { checks, ok: checks.every((c) => c.ok) };
+}
