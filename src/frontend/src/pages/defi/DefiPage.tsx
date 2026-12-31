@@ -76,6 +76,14 @@ export default function DefiPage() {
     return null;
   })();
 
+  // The desk takes no new operation from a buyer whose payment is waiting for the admin.
+  const blocked = mine?.some(
+    (o) =>
+      o.status.__kind__ === "NeedsReview" &&
+      String(o.status.NeedsReview) === "ask" &&
+      o.taker?.toText() === principalId,
+  );
+
   const closed = notice !== null;
   const startCreate = () => (isAuthenticated ? setCreating(true) : login());
 
@@ -123,6 +131,19 @@ export default function DefiPage() {
             aria-hidden="true"
           />
           <span>{notice}</span>
+        </output>
+      )}
+
+      {blocked && (
+        <output className="flex gap-2.5 rounded-lg border border-[rgba(245,158,11,0.25)] bg-[var(--term-warn-bg)] p-3 text-[13px] text-[color:var(--term-ink-mid)]">
+          <TriangleAlert
+            className="mt-0.5 size-4 shrink-0 text-[color:var(--term-warn)]"
+            aria-hidden="true"
+          />
+          <span>
+            A payment of yours is under review. Until it is resolved you cannot
+            create or accept offers.
+          </span>
         </output>
       )}
 
