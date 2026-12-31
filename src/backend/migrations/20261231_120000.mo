@@ -2,11 +2,11 @@ import Map "mo:core/Map";
 import Array "mo:core/Array";
 
 // Partial purchases: each offer keeps how much was sold and the swap fee held, each payment in
-// progress keeps its amounts, and each trade keeps its part number and buyer.
+// progress keeps its amounts and ledger fees, and each trade keeps its part number and buyer.
 module {
   type Side = { #sellGoldao; #sellIcp };
   type Leg = { #deposit; #ask; #payout; #refund };
-  type Part = { n : Nat; sell : Nat; ask : Nat; swap : Nat };
+  type Part = { n : Nat; sell : Nat; ask : Nat; swap : Nat; askFee : Nat; sellFee : Nat };
   type PauseReason = { #none; #admin; #badFee };
   type EventLevel = { #info; #warning; #critical };
   type Event = { at : Int; offerId : Nat; level : EventLevel; code : Text; text : Text };
@@ -80,16 +80,25 @@ module {
     var log : [LogEntry];
   };
 
-  // The swap fee of a whole offer as it was charged before parts existed. Ledger fees and rate as
-  // they were then, written here so a later change of constants cannot change this step.
+  // Ledger fees and swap rate as they were before parts existed, written here so a later change of
+  // constants cannot change this step.
+  func oldSellFee(o : OldOffer) : Nat {
+    switch (o.side) { case (#sellGoldao) 1_000_000_000; case (#sellIcp) 10_000 };
+  };
+
+  func oldAskFee(o : OldOffer) : Nat {
+    switch (o.side) { case (#sellGoldao) 10_000; case (#sellIcp) 1_000_000_000 };
+  };
+
+  // The swap fee of a whole offer as it was charged before parts existed.
   func oldSwapFee(o : OldOffer) : Nat {
-    let fee = switch (o.side) { case (#sellGoldao) 1_000_000_000; case (#sellIcp) 10_000 };
+    let fee = oldSellFee(o);
     let c = o.sellAmount * 50 / 10_000;
     if (c > fee) c else 0;
   };
 
   func wholePart(o : OldOffer) : Part {
-    { n = 0; sell = o.sellAmount; ask = o.askAmount; swap = oldSwapFee(o) };
+    { n = 0; sell = o.sellAmount; ask = o.askAmount; swap = oldSwapFee(o); askFee = oldAskFee(o); sellFee = oldSellFee(o) };
   };
 
   func offer(o : OldOffer, events : [Event], log : [LogEntry]) : NewOffer {
@@ -150,7 +159,12 @@ module {
           s.trades.size(),
           func(i) {
             let t = s.trades[i];
-            { offerId = t.offerId; at = t.at; side = t.side; goldao = t.goldao; icp = t.icp; askBlock = t.askBlock; payoutBlock = t.payoutBlock; n = 0; taker = null };
+            // The buyer of a whole offer is known while the offer is still on record.
+            let taker : ?Principal = switch (s.offers.get(t.offerId)) {
+              case (?o) { switch (o.status) { case (#Completed(d)) ?d.taker; case (_) null } };
+              case null null;
+            };
+            { offerId = t.offerId; at = t.at; side = t.side; goldao = t.goldao; icp = t.icp; askBlock = t.askBlock; payoutBlock = t.payoutBlock; n = 0; taker };
           },
         );
         var events = s.events;
