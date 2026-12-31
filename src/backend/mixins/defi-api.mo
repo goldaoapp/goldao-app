@@ -100,6 +100,13 @@ mixin (
     dEvent(id, #critical, "bad_fee", "The ledger rejected the fee on the " # leg # " leg. The desk is paused.");
   };
 
+  // A retry keeps the ledger fee its part started with. After a fee change the ledger refuses it,
+  // which is expected and does not pause the desk again.
+  func dPartBadFee(id : Nat, leg : Text, partFee : Nat, asset : Types.Asset) {
+    if (partFee == Defi.feeOf(asset)) dBadFee(id, leg)
+    else dEvent(id, #warning, "old_fee", "The ledger no longer takes the fee of this payment. It goes to review.");
+  };
+
   // A ledger call that succeeded after the offer had already moved on. Kept for the admin.
   func dLate(id : Nat, answer : DAnswer, leg : Text) {
     switch (answer) {
@@ -124,6 +131,25 @@ mixin (
     if (not first and Defi.stampTooOld(stamp, Time.now())) {
       dReview(o, #deposit, null, null, stamp, null);
       return null;
+    };
+    // Before a retry the escrow is read: a deposit that already arrived is never sent again.
+    if (not first) {
+      let escrow = { owner = dMe<system>(); subaccount = ?Defi.escrowSub(id) };
+      let balance = await* DefiLedger.balanceOf(Defi.ledgerIdOf(Defi.sellAsset(o.side)), escrow);
+      switch (o.status) {
+        case (#Creating(d)) { if (d.stamp != stamp) return null };
+        case (_) return null;
+      };
+      switch (balance) {
+        case (?b) {
+          if (b >= o.sellAmount) {
+            o.status := #Open;
+            dLog(id, o.maker, "created", "Offer is open.");
+            return null;
+          };
+        };
+        case null return null;
+      };
     };
     let answer = dClassify(await* DefiLedger.transferFrom(Defi.ledgerIdOf(Defi.sellAsset(o.side)), Defi.depositArgs(o, dMe<system>(), stamp)));
     switch (o.status) {
@@ -239,7 +265,7 @@ mixin (
     };
     switch (answer) {
       case (#done(block)) {
-        o.status := #Paid({ taker; askBlock = block; payoutStamp = Defi.stampOf(Time.now()); part });
+        o.status := #Paid({ taker; askBlock = block; payoutStamp = Defi.stampOf(Time.now()); part = Defi.withCurrentSellFee(o, part) });
         dLog(id, taker, "paid", "The taker paid the maker.");
         null;
       };
@@ -262,7 +288,7 @@ mixin (
         };
       };
       case (#badFee) {
-        dBadFee(id, "ask");
+        dPartBadFee(id, "ask", part.askFee, Defi.askAsset(o.side));
         if (first) { dReopen(o, part.n, "Fee mismatch."); ?"The desk is paused." } else null;
       };
       case (#tooOld) { dReview(o, #ask, ?taker, null, stamp, ?part); null };
@@ -288,7 +314,7 @@ mixin (
         dLog(id, taker, "completed", "The taker received the funds.");
       };
       case (#refused(msg)) { dEvent(id, #warning, "payout_failed", msg) };
-      case (#badFee) { dBadFee(id, "payout") };
+      case (#badFee) { dPartBadFee(id, "payout", part.sellFee, Defi.sellAsset(o.side)) };
       case (#tooOld) { dReview(o, #payout, ?taker, ?askBlock, stamp, ?part) };
       case (#noAnswer) {};
     };
@@ -422,7 +448,7 @@ mixin (
     };
   };
 
-  // Checks, locks and pays. Used by both ways of accepting.
+  // Checks, locks and pays.
   func dAccept<system>(caller : Principal, id : Nat, expectedSide : Types.Side, expectedSell : Nat, expectedAsk : Nat, expectedFeeBps : Nat, expectedFilled : Nat, sell : Nat) : async* Result.Result<Types.Accepted, Text> {
     if (caller.isAnonymous()) return #err("Sign in first.");
     if (expectedFeeBps != Cfg.SWAP_FEE_BPS) return #err("The swap fee changed. Review the offer and try again.");
@@ -470,16 +496,9 @@ mixin (
     };
   };
 
-  // Buys the whole of an offer that has no part sold.
-  public shared ({ caller }) func defiAcceptOffer(id : Nat, expectedSide : Types.Side, expectedSell : Nat, expectedAsk : Nat, expectedFeeBps : Nat) : async Result.Result<Types.StatusView, Text> {
-    switch (defiState.offers.get(id)) {
-      case (?o) { if (o.filled > 0) return #err("This offer was partly taken. Reload the page to see what is left.") };
-      case null {};
-    };
-    switch (await* dAccept<system>(caller, id, expectedSide, expectedSell, expectedAsk, expectedFeeBps, 0, expectedSell)) {
-      case (#ok(a)) #ok(a.status);
-      case (#err(e)) #err(e);
-    };
+  // Replaced by defiAcceptPart. Kept so a page loaded before the change is told to reload.
+  public shared func defiAcceptOffer(_ : Nat, _ : Types.Side, _ : Nat, _ : Nat, _ : Nat) : async Result.Result<Types.StatusView, Text> {
+    #err("The app was updated. Reload the page to continue.");
   };
 
   // Buys `sell` units of an offer. `expectedFilled` is what had been sold when the buyer chose.
@@ -732,7 +751,7 @@ mixin (
                   };
                   if (o.status != before) return #err("The offer changed. Try again.");
                   note := "An admin confirmed the taker payment in block " # b.toText() # ".";
-                  o.status := #Paid({ taker = t; askBlock = b; payoutStamp = Defi.stampOf(now); part });
+                  o.status := #Paid({ taker = t; askBlock = b; payoutStamp = Defi.stampOf(now); part = Defi.withCurrentSellFee(o, part) });
                   await* dPayout(id);
                 };
                 case (null, _) {
@@ -766,7 +785,7 @@ mixin (
                       if (bal < Defi.expectedEscrow(o)) {
                         await* dDelivered(o, part, t, ab, 0);
                       } else {
-                        o.status := #Paid({ taker = t; askBlock = ab; payoutStamp = Defi.stampOf(now); part });
+                        o.status := #Paid({ taker = t; askBlock = ab; payoutStamp = Defi.stampOf(now); part = Defi.withCurrentSellFee(o, part) });
                         await* dPayout(id);
                       };
                     };
