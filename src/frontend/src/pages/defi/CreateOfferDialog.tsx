@@ -16,15 +16,11 @@ import {
   askFromRate,
   createPriceCheck,
   fmtAmount,
+  lastTradeRate,
   rateE8Of,
   rateInFavor,
 } from "@/lib/defi-format";
-import {
-  SEND_FEE,
-  fmtExact,
-  maxSendable,
-  parseAmount,
-} from "@/lib/defi-wallet";
+import { SEND_FEE, fmtExact, maxSendable, parseTyped } from "@/lib/defi-wallet";
 import { inkFaint, inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import { Check, LoaderCircle } from "lucide-react";
@@ -34,6 +30,7 @@ import { Chip, TokenLogo } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
 import {
   useDefiConfig,
+  useRecentTrades,
   useSwapPrice,
   useSwapQuoteFor,
   useWatchedOffer,
@@ -144,18 +141,23 @@ function Body({ onClose }: { onClose: () => void }) {
   const { data: config } = useDefiConfig();
   const { data: balances } = useWalletBalances();
   const { data: spot } = useSwapPrice();
+  const { data: trades } = useRecentTrades(true);
 
   const sellAsset: Asset = side === SELL_GOLDAO ? "GOLDAO" : "ICP";
   const askAsset: Asset = side === SELL_GOLDAO ? "ICP" : "GOLDAO";
   const fee = SEND_FEE[sellAsset];
-  const sell = parseAmount(sellText);
-  const rateE8 = parseAmount(rateInput);
+  const sell = parseTyped(sellText);
+  const rateE8 = parseTyped(rateInput);
   const ask =
     mode === "rate"
       ? sell !== null && rateE8 !== null
         ? roundTo(askFromRate(side, sell, rateE8), askAsset) || null
         : null
-      : parseAmount(askText);
+      : parseTyped(askText);
+  // Something is typed that cannot be read as an amount.
+  const unreadable = [sellText, mode === "rate" ? rateInput : askText].some(
+    (t) => t.trim() !== "" && !/^0*([.,]0*)?$/.test(t.trim()) && !parseTyped(t),
+  );
   const rate = sell !== null && ask !== null ? rateE8Of(side, sell, ask) : 0n;
 
   // ICPSwap's quote for exactly this amount, asked once typing pauses and waited for at most a while.
@@ -195,6 +197,7 @@ function Body({ onClose }: { onClose: () => void }) {
           swapOut,
           loading: quoteLoading,
           spot: spot ?? null,
+          lastRate: lastTradeRate(trades ?? []),
         })
       : null;
   const understood = price !== null && acceptedNote === price.note;
@@ -494,6 +497,17 @@ function Body({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
+          {unreadable && (
+            <p role="alert" className="text-xs text-[color:var(--term-warn)]">
+              Enter amounts such as 1500 or 2.5, without thousands separators.
+            </p>
+          )}
+          {rate > 0n && (
+            <p className={cn("font-mono text-xs", inkMid)}>
+              Published rate: 1 ICP = {rate2(Number(rate) / 1e8)} GOLDAO. If it
+              is large enough, buyers may take it in parts, at this same rate.
+            </p>
+          )}
           {short && (
             <p role="alert" className="text-xs text-[color:var(--term-warn)]">
               Not enough {sellAsset}. You need the amount plus the network fees.
@@ -553,7 +567,7 @@ function Body({ onClose }: { onClose: () => void }) {
             </Button>
           ) : (
             <Button
-              className="h-14 text-base font-semibold"
+              className="h-14 text-base font-semibold text-[#2a1d05]"
               disabled={disabled}
               onClick={() => void confirm()}
               data-ocid="defi.create.confirm"
