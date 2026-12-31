@@ -4,7 +4,14 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/context/AuthContext";
 import { shortPrincipal } from "@/lib/common-format";
 import { type BlockCheck, checkAskBlock } from "@/lib/defi-blocks";
-import { fmtAmount, fmtDateNs, statusInfo, takerLegs } from "@/lib/defi-format";
+import {
+  fmtAmount,
+  fmtAmountExact,
+  fmtDateNs,
+  statusInfo,
+  takerLegs,
+} from "@/lib/defi-format";
+import { remainingOf } from "@/lib/defi-parts";
 import {
   eyebrow,
   gold,
@@ -209,8 +216,9 @@ function SendSwapFee({
       </div>
       <div className="flex flex-col gap-2 p-4 text-xs">
         <p className={inkFaint}>
-          For a completed trade whose swap fee is still in the escrow (event
-          swap_fee_pending). It can only go to the treasury.
+          For a completed or cancelled offer whose swap fee is still in the
+          escrow (event swap_fee_pending or bad_fee). It can only go to the
+          treasury.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -261,8 +269,8 @@ function ReturnOffer({
       </div>
       <div className="flex flex-col gap-2 p-4 text-xs">
         <p className={inkFaint}>
-          The escrow goes back to the maker of the offer, minus the ledger fee.
-          Only open offers can be returned.
+          What is left of the offer goes back to its maker, minus the ledger
+          fee. Only open offers can be returned.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Input
@@ -379,9 +387,8 @@ function AdminOffer({
   const info = statusInfo(offer.status);
   // Only an unanswered payment from the taker needs the block of that payment from the ledger.
   const needsBlock =
-    offer.status.__kind__ === "Locked" ||
-    (offer.status.__kind__ === "NeedsReview" &&
-      String(offer.status.NeedsReview) === "ask");
+    offer.status.__kind__ === "NeedsReview" &&
+    String(offer.status.NeedsReview) === "ask";
   const blockValid = block === "" || /^\d{1,15}$/.test(block);
   // The desk checks the block on the ledger itself. A check here is a preview: a block it found
   // wrong keeps Resolve off.
@@ -422,6 +429,17 @@ function AdminOffer({
         <TokenAmount asset={sold.asset} amount={sold.amount} />
         <span className={inkFaint}>for</span>
         <TokenAmount asset={asked.asset} amount={asked.amount} />
+        {offer.filled > 0n && (
+          <span className={inkFaint}>
+            sold {fmtAmount(offer.filled, sold.asset)}
+          </span>
+        )}
+        {offer.part && (
+          <span className={inkMid}>
+            part {offer.part.n.toString()}: {fmtAmountExact(offer.part.sell)}{" "}
+            {sold.asset} for {fmtAmountExact(offer.part.ask)} {asked.asset}
+          </span>
+        )}
         <span className={inkFaint}>
           maker {shortPrincipal(offer.maker.toText())}
           {offer.taker
@@ -438,8 +456,9 @@ function AdminOffer({
           onClick={() =>
             void run(async () => {
               const b = await actions.escrowBalance(offer.id);
+              const expected = remainingOf(offer) + offer.swapHeld;
               setNote(
-                `Escrow holds ${fmtAmount(b, sold.asset)} ${sold.asset}.`,
+                `Escrow holds ${fmtAmountExact(b)} ${sold.asset}. Expected with no transfer out: ${fmtAmountExact(expected)} ${sold.asset}.`,
               );
             }, "")
           }
@@ -458,7 +477,7 @@ function AdminOffer({
             Push forward
           </Button>
         )}
-        {(review || needsBlock) && (
+        {review && (
           <>
             {needsBlock && (
               <Input
@@ -493,7 +512,7 @@ function AdminOffer({
         )}
       </div>
       {note && <p className={inkMid}>{note}</p>}
-      {needsBlock && check && check.block === block && (
+      {review && needsBlock && check && check.block === block && (
         <ul
           className="flex flex-col gap-1 font-mono text-[11px]"
           aria-label="Ledger check of the block"
@@ -525,7 +544,7 @@ function AdminOffer({
           detail={
             needsBlock
               ? block === ""
-                ? "You are saying the taker did not pay. The offer opens again."
+                ? "You are saying the taker did not pay. Check the ledger of the taker first. The offer opens again."
                 : `You are saying the taker paid in block ${block}. The escrow is released to the taker.`
               : "The escrow balance decides the outcome. Funds only go to the accounts stored in the offer."
           }
