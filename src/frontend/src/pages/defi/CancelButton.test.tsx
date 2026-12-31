@@ -22,6 +22,9 @@ const offer: OfferView = {
   sellAmount: 279_000_000n,
   askAmount: 1_057n * E8S,
   expiresAt: 0n,
+  filled: 0n,
+  minPart: 0n,
+  swapHeld: 0n,
   createdAt: 0n,
 };
 
@@ -41,13 +44,13 @@ describe("CancelButton", () => {
     );
     render(<CancelButton offer={offer} />);
     fireEvent.click(screen.getByText("Cancel"));
-    fireEvent.click(screen.getByText("Confirm"));
+    fireEvent.click(screen.getByText("Cancel offer"));
     expect(cancel).toHaveBeenCalledWith(16n);
     expect(
       screen.getByText("Returning 2.7899 ICP to your wallet"),
     ).toBeTruthy();
     expect(screen.getByRole("progressbar")).toBeTruthy();
-    expect(screen.queryByText("Confirm")).toBeNull();
+    expect(screen.queryByText("Cancel offer")).toBeNull();
     finish({ ok: true });
     await waitFor(() => expect(screen.queryByText(/Returning/)).toBeNull());
     expect(screen.queryByRole("alert")).toBeNull();
