@@ -73,6 +73,10 @@ export interface LiveExtra {
   supply: number | null;
   /** Total GOLDAO burned (1B - supply) */
   totalBurned: number | null;
+  /** GOLDAO in neurons that still have a dissolve delay (cannot be moved) */
+  goldaoLocked: number | null;
+  /** GOLDAO in fully dissolved neurons (can be claimed at any time) */
+  goldaoDissolved: number | null;
   /** Live staked ICP in the DAO's NNS neurons (whole ICP) */
   icpStaked: number | null;
   /** Live maturity in the DAO's NNS neurons (whole ICP) */
@@ -106,6 +110,8 @@ const store = {
     wtnIcp: null,
     supply: null,
     totalBurned: null,
+    goldaoLocked: null,
+    goldaoDissolved: null,
     icpStaked: null,
     icpMaturity: null,
     rewardRounds: null,
@@ -326,6 +332,17 @@ async function fetchLight() {
       apply("goldao_eligible", Math.round(max.total_stake));
       store.live.goldaoEligible = Math.round(max.total_stake);
       patchExtra({ members: max.unique_owners });
+    }
+    // Without the dissolved group the split would be wrong, so nothing is shown.
+    const dissolved = groups.find((g) =>
+      g.dissolve_delay_group.includes("(dissolved)"),
+    )?.total_stake;
+    const staked = groups.reduce((sum, g) => sum + g.total_stake, 0);
+    if (dissolved !== undefined && Number.isFinite(staked)) {
+      patchExtra({
+        goldaoLocked: staked - dissolved,
+        goldaoDissolved: dissolved,
+      });
     }
   } catch (_) {
     /* default */
