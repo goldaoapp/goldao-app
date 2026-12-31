@@ -2,7 +2,7 @@
 // Nothing here talks to the network, and nothing here depends on another page.
 
 import { POOLS } from "@/lib/api";
-import type { OfferView, Side, StatusView, Trade } from "../backend";
+import type { OfferView, Side, StatusView, TradeView } from "../backend";
 
 export type Asset = "GOLDAO" | "ICP";
 
@@ -72,7 +72,7 @@ export function fmtRate(r: number): string {
 
 /** GOLDAO per ICP of the newest trade, or null when there is none. The backend lists trades oldest first. */
 export function lastTradeRate(
-  trades: Array<Pick<Trade, "goldao" | "icp">>,
+  trades: Array<Pick<TradeView, "goldao" | "icp">>,
 ): number | null {
   const t = trades[trades.length - 1];
   if (!t || t.icp === 0n) return null;
@@ -470,8 +470,10 @@ export function createPriceCheck(input: {
   loading: boolean;
   /** Spot GOLDAO per ICP, or null when unknown. */
   spot: number | null;
+  /** GOLDAO per ICP of the last trade of the desk, used when there is no ICPSwap price. */
+  lastRate?: number | null;
 }): CreatePrice {
-  const { side, sell, ask, swapOut, loading, spot } = input;
+  const { side, sell, ask, swapOut, loading, spot, lastRate = null } = input;
   const none = { vsSwap: null, note: "", confirm: false, blocked: false };
   if (sell <= 0n || ask <= 0n) return none;
   if (spot !== null && spot > 0) {
@@ -492,9 +494,19 @@ export function createPriceCheck(input: {
   if (loading) return none;
   const vsSwap = deltaVsSwap(ask, swapOut);
   if (vsSwap === null) {
+    const ref = spot ?? lastRate;
+    let compared = "";
+    if (ref !== null && ref > 0) {
+      const refOut =
+        side === SELLS_ICP
+          ? (Number(sell) / 1e8) * ref
+          : Number(sell) / 1e8 / ref;
+      const diff = (Number(ask) / 1e8 / refOut - 1) * 100;
+      compared = ` Your price is ${Math.round(Math.abs(diff))}% ${diff >= 0 ? "better" : "worse"} for you than ${spot ? "the ICPSwap rate" : "the last trade"}.`;
+    }
     return {
       vsSwap: null,
-      note: "There is no ICPSwap price to compare this offer with right now.",
+      note: `There is no ICPSwap price to compare this offer with right now.${compared}`,
       confirm: true,
       blocked: false,
     };
