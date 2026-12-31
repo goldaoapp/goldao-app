@@ -30,6 +30,9 @@ function offer(
     sellAmount: sell,
     askAmount: ask,
     expiresAt: BigInt(NOW + 7 * 86_400_000) * NS,
+    filled: 0n,
+    minPart: 0n,
+    swapHeld: 0n,
     createdAt: BigInt(NOW) * NS,
   };
 }
@@ -60,6 +63,8 @@ const quotes: Record<string, bigint | null> = {
 const accept = vi.fn();
 const login = vi.fn();
 let mine: OfferView[] = [];
+let gone: bigint | null = null;
+const refreshLaterPages = vi.fn();
 
 vi.mock("../../backend", () => ({
   PauseReason: { admin: "admin", none: "none", badFee: "badFee" },
@@ -92,8 +97,11 @@ vi.mock("./useDefi", () => ({
   useDefiSummary: () => ({
     data: { icp7d: (17n * E8S) / 10n, goldao7d: 640n * E8S },
   }),
+  useRefreshLaterPages: () => refreshLaterPages,
   useOpenOffers: (side: string) => {
-    const list = side === "sellGoldao" ? asks : bids;
+    const list = (side === "sellGoldao" ? asks : bids).filter(
+      (o) => o.id !== gone,
+    );
     return {
       offers: list,
       total: list.length,
@@ -111,6 +119,8 @@ vi.mock("./useDefi", () => ({
   useRecentTrades: () => ({
     data: [{ goldao: 3_714n * E8S, icp: 10n * E8S }],
   }),
+  useSwapQuoteFor: () => ({ quote: null, loading: false }),
+  useFillStatus: () => ({ data: undefined }),
   useWatchedOffer: () => ({ data: undefined, dataUpdatedAt: 0 }),
 }));
 vi.mock("./useDefiTrade", () => ({
@@ -145,8 +155,19 @@ const rowOf = (text: string) =>
 beforeEach(() => {
   accept.mockReset();
   mine = [];
+  gone = null;
+  refreshLaterPages.mockReset();
 });
 afterEach(cleanup);
+
+const openBook = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Full order book" }));
+const confirm = () =>
+  document.querySelector<HTMLButtonElement>('[data-ocid="defi.swap.confirm"]')!;
+const amountField = (asset: string) =>
+  screen.getByRole<HTMLInputElement>("textbox", {
+    name: `Amount of ${asset} taken from the offer`,
+  });
 
 describe("DefiPage market", () => {
   it("shows the title, the volume and the middle of the book", () => {
@@ -154,62 +175,90 @@ describe("DefiPage market", () => {
     expect(screen.getByRole("heading", { name: "DeFi" })).toBeTruthy();
     expect(screen.getByText("Volume 7d")).toBeTruthy();
     expect(screen.getByText("1.7 ICP")).toBeTruthy();
+    openBook();
     expect(within(table()).getByText("Last trade")).toBeTruthy();
     expect(within(table()).getByText("371.4")).toBeTruthy();
     expect(within(table()).getByText("397.3")).toBeTruthy();
   });
 
-  it("picks the best offers by the gain over ICPSwap, not by the rate, and leaves out own offers", () => {
+  it("starts with the offer of the best rate, all of it", () => {
     render(<DefiPage />);
-    const buy = screen.getByText("Best to buy").closest("div")!.parentElement!;
-    expect(buy.textContent).toContain("18,820.37 GOLDAO");
-    expect(buy.textContent).toContain("for 50 ICP");
-    const sell = screen.getByText("Best to sell").closest("div")!
-      .parentElement!;
-    expect(sell.textContent).toContain("994.99 ICP");
-    expect(sell.textContent).toContain("for 375,000 GOLDAO");
+    expect(screen.getByText(/Offer #1 · rate/)).toBeTruthy();
+    expect(amountField("GOLDAO").value).toBe("3840");
   });
 
-  it("shows ten offers of each side with All, every offer of one side with Buy or Sell", () => {
-    render(<DefiPage />);
-    const takes = () => within(table()).queryAllByRole("button");
-    // 10 asks and 3 bids, one of them own with Cancel.
-    expect(takes().length).toBe(13);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Show only sell offers" }),
-    );
-    expect(takes().length).toBe(12);
-    expect(within(table()).queryByText("Last trade")).toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Show only buy offers" }),
-    );
-    expect(takes().length).toBe(3);
+  it("never replaces the offer shown when it leaves the book", () => {
+    const { rerender } = render(<DefiPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Offer 3:/ }));
+    gone = 3n;
+    rerender(<DefiPage />);
     expect(
-      within(table()).getByRole("button", { name: "Cancel" }),
+      screen.getByText("Offer #3 is not available right now."),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show all offers" }));
-    expect(takes().length).toBe(13);
+    expect(screen.queryByText(/Offer #1 · rate/)).toBeNull();
+    expect(confirm().disabled).toBe(true);
+    expect(refreshLaterPages).toHaveBeenCalledWith("sellGoldao");
+    gone = null;
+    rerender(<DefiPage />);
+    expect(screen.getByText(/Offer #3 · rate/)).toBeTruthy();
+    gone = 3n;
+    rerender(<DefiPage />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show the best offer" }),
+    );
+    expect(screen.getByText(/Offer #1 · rate/)).toBeTruthy();
   });
 
-  it("opens the accept panel of the best offer from its card", () => {
+  it("changes to the offers that buy GOLDAO, leaving out own ones", () => {
     render(<DefiPage />);
-    const card = screen.getByText("Best to buy").closest("div")!.parentElement!;
-    fireEvent.click(within(card).getByRole("button", { name: "Buy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Swap direction" }));
+    expect(screen.getByText(/Offer #2[01] · rate/)).toBeTruthy();
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: /Offer 22:/ })
+        .disabled,
+    ).toBe(true);
+  });
+
+  it("takes a part of the chosen offer and opens the review with it", () => {
+    render(<DefiPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Offer 3:/ }));
+    fireEvent.change(amountField("GOLDAO"), { target: { value: "1000" } });
+    expect(confirm().textContent).toBe("Buy 985 GOLDAO");
+    fireEvent.click(confirm());
     const dialog = screen.getByRole("dialog");
     expect(
       within(dialog).getByRole("heading", { name: "#3 Buy GOLDAO" }),
     ).toBeTruthy();
-    expect(within(dialog).getByText("18,820.37")).toBeTruthy();
+    expect(within(dialog).getByText("985")).toBeTruthy();
   });
 
-  it("opens the accept panel of a row of the book", () => {
+  it("keeps the button off for an amount that cannot be read or is too large", () => {
     render(<DefiPage />);
+    for (const value of ["1,000", "abc", "", "20000"]) {
+      fireEvent.change(amountField("GOLDAO"), { target: { value } });
+      expect(confirm().disabled, value).toBe(true);
+    }
+    fireEvent.change(amountField("GOLDAO"), { target: { value: "1000,5" } });
+    expect(confirm().disabled).toBe(false);
+  });
+
+  it("chooses the offer of the list, and of a row of the book", () => {
+    render(<DefiPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Offer 3:/ }));
+    expect(screen.getByText(/Offer #3 · rate/)).toBeTruthy();
+    openBook();
     const row = rowOf("7,644")!;
     fireEvent.click(within(row).getByRole("button", { name: "Sell" }));
-    const dialog = screen.getByRole("dialog");
-    expect(
-      within(dialog).getByRole("heading", { name: "#21 Sell GOLDAO" }),
-    ).toBeTruthy();
+    expect(screen.getByText(/Offer #21 · rate/)).toBeTruthy();
+  });
+
+  it("shows six offers and more on request", () => {
+    render(<DefiPage />);
+    const listed = () =>
+      screen.getAllByRole("button", { name: /^Offer \d+:/ }).length;
+    expect(listed()).toBe(6);
+    fireEvent.click(screen.getByRole("button", { name: /Show more/ }));
+    expect(listed()).toBe(12);
   });
 
   it("opens the create panel", () => {
