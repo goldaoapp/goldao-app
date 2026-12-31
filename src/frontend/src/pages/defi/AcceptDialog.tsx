@@ -6,7 +6,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useAuth } from "@/context/AuthContext";
 import type { AcceptStep } from "@/lib/defi-actions";
 import {
   type Asset,
@@ -17,17 +16,22 @@ import {
   gainVsSwap,
   statusInfo,
   takerLegs,
-  takerReceives,
 } from "@/lib/defi-format";
+import { partReceives, partView, remainingOf } from "@/lib/defi-parts";
 import { SEND_FEE } from "@/lib/defi-wallet";
 import { inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import { Check, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { OfferView, StatusView } from "../../backend";
+import type { FillStatus, OfferView, StatusView } from "../../backend";
 import { Chip } from "./DefiBits";
 import TradeProgress from "./TradeProgress";
-import { useDefiConfig, useSwapQuoteState, useWatchedOffer } from "./useDefi";
+import {
+  useDefiConfig,
+  useFillStatus,
+  useSwapQuoteState,
+  useWatchedOffer,
+} from "./useDefi";
 import { useAcceptOffer } from "./useDefiTrade";
 import { useWalletBalances } from "./useDefiWallet";
 
@@ -63,37 +67,44 @@ const PILL_TONES = {
 type Stage =
   | { kind: "review" }
   | { kind: "working"; step: number }
-  | { kind: "done"; status: StatusView }
+  | { kind: "done"; n: bigint; status: StatusView }
   | { kind: "failed"; message: string; unknown: boolean };
 
-/** Accept an offer: what you get, one button, a progress bar and the result. */
+/** Buy from an offer: what you get, one button, a progress bar and the result. */
 export default function AcceptDialog({
   offer,
+  take,
   onClose,
 }: {
   offer: OfferView | null;
+  /** How much of the offer is bought, in units of what it sells. All that is left when not given. */
+  take?: bigint;
   onClose: () => void;
 }) {
   return (
     <Dialog open={offer !== null} onOpenChange={(o) => !o && onClose()}>
-      {offer && <Body offer={offer} onClose={onClose} />}
+      {offer && <Body offer={offer} take={take} onClose={onClose} />}
     </Dialog>
   );
 }
 
 function Body({
   offer,
+  take,
   onClose,
 }: {
   offer: OfferView;
+  take?: bigint;
   onClose: () => void;
 }) {
   // The offer as the person saw it when they opened the panel. The flow compares it with a fresh read.
   const [seen] = useState(offer);
+  const [amount] = useState(() => take ?? remainingOf(offer));
+  const [bought] = useState(() => partView(offer, amount));
   const [stage, setStage] = useState<Stage>({ kind: "review" });
   const accept = useAcceptOffer();
   const { data: balances } = useWalletBalances();
-  const { quote: swapOut, loading: quoteFetching } = useSwapQuoteState(seen);
+  const { quote: swapOut, loading: quoteFetching } = useSwapQuoteState(bought);
   // The price is waited for a few seconds at most; after that it counts as missing.
   const [quoteWaitOver, setQuoteWaitOver] = useState(false);
   useEffect(() => {
@@ -106,10 +117,9 @@ function Body({
   const { data: config, isError: configError } = useDefiConfig();
   const feeBps = config?.swapFeeBps;
 
-  const { get, pay } = takerLegs(seen);
+  const { get, pay } = takerLegs(bought);
   const payFee = SEND_FEE[pay.asset];
-  const getFee = SEND_FEE[get.asset];
-  const net = takerReceives(get.amount, getFee, feeBps ?? 0n);
+  const net = partReceives(seen, amount, feeBps ?? 0n);
   // What can leave the wallet: the payment and the fees of the authorization and the payment.
   const spend = pay.amount + 2n * payFee;
   const compared = afterTakerFees(net, pay.amount, payFee);
@@ -136,13 +146,16 @@ function Body({
         side: seen.side,
         sellAmount: seen.sellAmount,
         askAmount: seen.askAmount,
+        filled: seen.filled,
+        minPart: seen.minPart,
+        take: amount,
         feeBps,
       },
       (s) => setStage({ kind: "working", step: STEPS[s] }),
     );
     setStage(
       result.ok
-        ? { kind: "done", status: result.status }
+        ? { kind: "done", n: result.n, status: result.status }
         : {
             kind: "failed",
             message: result.message,
@@ -250,7 +263,7 @@ function Body({
                 Cancel
               </Button>
               <Button
-                className="h-14 flex-1 text-base font-semibold"
+                className="h-14 flex-1 text-base font-semibold text-[#2a1d05]"
                 disabled={
                   short ||
                   feeBps === undefined ||
@@ -270,6 +283,7 @@ function Body({
       {stage.kind === "done" && (
         <Result
           id={seen.id}
+          n={stage.n}
           first={stage.status}
           net={net}
           asset={get.asset}
@@ -341,6 +355,7 @@ function useCountUp(value: bigint): bigint {
 /** The end of a trade, followed live until the escrow reaches the wallet of the person. */
 function Result({
   id,
+  n,
   first,
   net,
   asset,
@@ -348,6 +363,8 @@ function Result({
   onClose,
 }: {
   id: bigint;
+  /** Number of the part bought inside the offer. */
+  n: bigint;
   first: StatusView;
   net: bigint;
   asset: Asset;
@@ -355,56 +372,51 @@ function Result({
   onClose: () => void;
 }) {
   const [slow, setSlow] = useState(false);
-  const [since] = useState(() => Date.now());
   useEffect(() => {
     const t = setTimeout(() => setSlow(true), WATCH_MS);
     return () => clearTimeout(t);
   }, []);
-  const kind0 = first.__kind__;
-  const firstFinal = kind0 === "Completed" || kind0 === "NeedsReview";
-  const { data: live, dataUpdatedAt } = useWatchedOffer(
-    id,
-    !firstFinal && !slow,
-  );
-  // An offer that is no longer among the trades of the person was opened again: nothing was paid.
-  // Only an answer read with the same session says that: signed out, the list is another one.
-  const { principalId } = useAuth();
-  const [signer] = useState(principalId);
-  const sameSession = principalId !== null && principalId === signer;
-  const reopened =
-    sameSession && !firstFinal && dataUpdatedAt > since && live === undefined;
-  const status = live ?? first;
-  const kind = status.__kind__;
-  const finished = reopened || kind === "Completed" || kind === "NeedsReview";
-  const waiting = !finished && !slow;
+  // An offer open again or completed right after paying means this part was delivered.
+  const delivered = first.__kind__ === "Open" || first.__kind__ === "Completed";
+  const review = first.__kind__ === "NeedsReview";
+  const follow = !delivered && !review && !slow;
+  const [done, setDone] = useState<FillStatus | null>(null);
+  const { data: fill } = useFillStatus(id, n, follow && done === null);
+  const { data: live } = useWatchedOffer(id, follow && done === null);
+  useEffect(() => {
+    if (fill === "completed" || fill === "notPaid") setDone(fill);
+  }, [fill]);
 
-  if (!reopened && kind === "Completed") {
+  if (delivered || done === "completed") {
     return <Received net={net} asset={asset} gain={gain} onClose={onClose} />;
   }
 
-  const view = reopened
-    ? {
-        chip: "Not paid",
-        text: "The payment was not made.",
-        note: "The offer is open again.",
-      }
-    : kind === "Paid"
+  const kind = (live ?? first).__kind__;
+  const view =
+    done === "notPaid"
       ? {
-          chip: "Releasing",
-          text: "Your payment was sent.",
-          note: `The ${asset} is on its way to your wallet.`,
+          chip: "Not paid",
+          text: "The payment was not made.",
+          note: "The offer is open again.",
         }
       : kind === "NeedsReview"
         ? {
             chip: "Under review",
             text: "The payment is not confirmed yet.",
-            note: statusInfo(status).help,
+            note: statusInfo(live ?? first).help,
           }
-        : {
-            chip: "Pending",
-            text: "The payment is not confirmed yet.",
-            note: "Keep this page open, or come back later: the app retries each time you open DeFi. Nothing is paid twice.",
-          };
+        : kind === "Paid"
+          ? {
+              chip: "Releasing",
+              text: "Your payment was sent.",
+              note: `The ${asset} is on its way to your wallet.`,
+            }
+          : {
+              chip: "Pending",
+              text: "The payment is not confirmed yet.",
+              note: "Keep this page open, or come back later: the app retries each time you open DeFi. Nothing is paid twice.",
+            };
+  const waiting = follow && done === null && kind !== "NeedsReview";
 
   return (
     <div className="flex flex-col gap-4">
@@ -418,12 +430,9 @@ function Result({
         <span>{view.text}</span>
       </p>
       <p className={cn("text-sm", inkMid)}>
-        {!sameSession && !firstFinal
-          ? "Sign in again to follow it in My offers. "
-          : ""}
         {view.note}
-        {slow && !finished
-          ? " It is taking longer than usual and is retried automatically. You can follow it in My offers."
+        {slow && done === null
+          ? " It is taking longer than usual. Check your wallet and History in a moment."
           : ""}
       </p>
       <Button className="h-14 text-base" onClick={onClose}>
