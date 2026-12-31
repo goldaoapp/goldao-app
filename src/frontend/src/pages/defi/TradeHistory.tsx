@@ -12,7 +12,7 @@ import { inkFaint, inkMid, panel } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
 import { ChevronDown, ChevronLeft, ChevronRight, History } from "lucide-react";
 import { useState } from "react";
-import type { LogEntry, Trade } from "../../backend";
+import type { LogEntry, TradeView } from "../../backend";
 import { TokenLogo } from "./DefiBits";
 import { useActivity, useRecentTrades } from "./useDefi";
 
@@ -111,8 +111,8 @@ function Trades() {
           <tbody>
             {shown.map((t) => (
               <tr
-                key={t.offerId.toString()}
-                title={`Offer #${t.offerId.toString()}`}
+                key={`${t.offerId}-${t.n}`}
+                title={`Offer #${t.offerId.toString()}${t.n > 0n ? `, part ${t.n}` : ""}`}
                 className="border-t border-[color:var(--term-border-faint)] text-[color:var(--term-ink)]"
               >
                 <td
@@ -151,7 +151,7 @@ function Trades() {
   );
 }
 
-/** Previous, the page numbers and next. */
+/** Previous, the page shown and next. */
 function Pager({
   page,
   pages,
@@ -177,23 +177,9 @@ function Pager({
       >
         <ChevronLeft className="size-4" aria-hidden="true" />
       </button>
-      {Array.from({ length: pages }, (_, i) => (
-        <button
-          // biome-ignore lint/suspicious/noArrayIndexKey: the pages are a fixed sequence
-          key={i}
-          type="button"
-          aria-current={i === page ? "page" : undefined}
-          onClick={() => onPage(i)}
-          className={cn(
-            btn,
-            i === page
-              ? "bg-[var(--term-alt)] font-semibold text-[color:var(--term-ink)]"
-              : inkMid,
-          )}
-        >
-          {i + 1}
-        </button>
-      ))}
+      <span className={cn("px-2 font-mono text-sm", inkMid)}>
+        {page + 1} / {pages}
+      </span>
       <button
         type="button"
         aria-label="Next page"
@@ -208,7 +194,7 @@ function Pager({
 }
 
 /** The two ledger blocks of a trade, each linked to its explorer page. */
-function Blocks({ trade }: { trade: Trade }) {
+function Blocks({ trade }: { trade: TradeView }) {
   const icpIsAsk = String(trade.side) === "sellGoldao";
   const icp = icpIsAsk ? trade.askBlock : trade.payoutBlock;
   const goldao = icpIsAsk ? trade.payoutBlock : trade.askBlock;
