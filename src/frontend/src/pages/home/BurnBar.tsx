@@ -63,7 +63,12 @@ function Label({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function BurnBar() {
+export default function BurnBar({
+  onSupply,
+}: {
+  /** Reports the ledger supply so other panels show the same figure. */
+  onSupply?: (supply: number) => void;
+}) {
   const { displayBurned, burned, supply, original, lastBurn, pulse } =
     useBurnTracker();
   const [visiblePulse, setVisiblePulse] = useState(pulse);
@@ -77,6 +82,10 @@ export default function BurnBar() {
       document.head.appendChild(style);
     }
   }, []);
+
+  useEffect(() => {
+    if (supply !== null) onSupply?.(supply);
+  }, [supply, onSupply]);
 
   useEffect(() => {
     if (!pulse) return;
