@@ -60,6 +60,9 @@ const offer = (over: Partial<OfferView> = {}): OfferView => ({
   status: { __kind__: "Open", Open: null },
   askAmount: 3n * E8S,
   expiresAt: BigInt(NOW + 3_600_000) * NS,
+  filled: 0n,
+  minPart: 0n,
+  swapHeld: 0n,
   createdAt: BigInt(NOW) * NS,
   side: "sellGoldao" as Side,
   sellAmount: 1000n * E8S,
@@ -74,6 +77,7 @@ function deps(over: Partial<AcceptDeps> = {}) {
     isProduction: async () => true,
     readConfig: async () => config(),
     readOffer: async () => offer(),
+    readMine: async () => [],
     readBalance: async () => 10n * E8S,
     readAllowance: async () => allowance,
     approve: async (_a, amount) => {
@@ -82,7 +86,11 @@ function deps(over: Partial<AcceptDeps> = {}) {
     },
     accept: async () => {
       calls.push("accept");
-      return { ok: true, status: { __kind__: "Locked", Locked: null } };
+      return {
+        ok: true,
+        n: 1n,
+        status: { __kind__: "Locked", Locked: null },
+      };
     },
     ...over,
   };
@@ -93,8 +101,57 @@ const seen = {
   side: "sellGoldao" as Side,
   sellAmount: 1000n * E8S,
   askAmount: 3n * E8S,
+  filled: 0n,
+  minPart: 100n * E8S,
+  take: 1000n * E8S,
   feeBps: 30n,
 };
+
+describe("runAccept of a part", () => {
+  it("authorizes the payment of the part, rounded up like the desk", async () => {
+    let given = 0n;
+    const { d } = deps({
+      approve: async (_a, n) => {
+        given = n;
+      },
+      readAllowance: async () => given,
+    });
+    // 333 of 1000 GOLDAO for 3 ICP: 0.999 ICP exactly.
+    await runAccept(d, { ...seen, take: 333n * E8S });
+    expect(given).toBe(99_900_000n + 10_000n);
+  });
+
+  it("refuses a part when someone else bought first", async () => {
+    const { d, calls } = deps({
+      readOffer: async () => offer({ filled: 100n * E8S }),
+    });
+    expect(await runAccept(d, seen)).toMatchObject({ code: "filled" });
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a part below the minimum or leaving less than it", async () => {
+    for (const take of [99n * E8S, 901n * E8S, 1001n * E8S]) {
+      const { d, calls } = deps();
+      expect(await runAccept(d, { ...seen, take })).toMatchObject({
+        code: "size",
+      });
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("authorizes nothing while another payment of the person is in progress", async () => {
+    const { d, calls } = deps({
+      readMine: async () => [
+        offer({
+          status: { __kind__: "Locked", Locked: null },
+          taker: Principal.fromText(ME),
+        }),
+      ],
+    });
+    expect(await runAccept(d, seen)).toMatchObject({ code: "pending" });
+    expect(calls).toEqual([]);
+  });
+});
 
 describe("runAccept", () => {
   it("checks, authorizes and accepts, in that order", async () => {
@@ -480,6 +537,7 @@ function createDeps(over: Partial<CreateDeps> = {}) {
   const d: CreateDeps = {
     me: ME,
     isProduction: async () => true,
+    readMine: async () => [],
     readConfig: async () => config(),
     readBalance: async () => 5000n * E8S,
     readAllowance: async () => allowance,
@@ -497,6 +555,25 @@ function createDeps(over: Partial<CreateDeps> = {}) {
 }
 
 describe("runCreate", () => {
+  it("asks for nothing while a payment of the person is in progress", async () => {
+    const { d, calls } = createDeps({
+      readMine: async () => [
+        {
+          taker: { toText: () => ME },
+          status: { __kind__: "Locked" },
+        } as never,
+      ],
+    });
+    const r = await runCreate(d, {
+      side: "sellGoldao" as never,
+      sellAmount: 1_000n * E8S,
+      askAmount: 3n * E8S,
+      expiresInSeconds: 7n * 86_400n,
+    });
+    expect(r).toMatchObject({ ok: false, code: "pending" });
+    expect(calls.filter((c) => String(c).startsWith("approve"))).toEqual([]);
+  });
+
   it("checks, authorizes and creates, in that order", async () => {
     const steps: string[] = [];
     const { d, calls } = createDeps({ onStep: (s) => steps.push(s) });
@@ -665,6 +742,7 @@ describe("accept with no answer from the last call", () => {
     const { d } = deps({
       accept: async () => ({
         ok: true,
+        n: 1n,
         status: { __kind__: "Paid", Paid: null } as never,
       }),
     });
@@ -699,21 +777,19 @@ describe("production only", () => {
 
 describe("side, limits and expiry", () => {
   it("sends the side the person saw to the desk", async () => {
-    let got: unknown[] = [];
+    let got: unknown;
     const { d } = deps({
-      accept: async (...args) => {
-        got = args;
-        return { ok: true, status: { __kind__: "Paid", Paid: null } as never };
+      accept: async (s) => {
+        got = s;
+        return {
+          ok: true,
+          n: 1n,
+          status: { __kind__: "Paid", Paid: null } as never,
+        };
       },
     });
     await runAccept(d, seen);
-    expect(got).toEqual([
-      7n,
-      "sellGoldao",
-      seen.sellAmount,
-      seen.askAmount,
-      30n,
-    ]);
+    expect(got).toEqual(seen);
   });
 
   it("refuses before paying when the swap fee changed since the offer was shown", async () => {
