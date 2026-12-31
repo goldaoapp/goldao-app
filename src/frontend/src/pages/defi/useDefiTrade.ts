@@ -4,6 +4,7 @@ import { useAuth } from "@/context/AuthContext";
 import {
   ALLOWANCE_MIN_LIFE_MS,
   type AcceptStep,
+  type Accepted,
   type CreateInput,
   type CreateStep,
   DEFI_CANISTER,
@@ -25,7 +26,7 @@ import {
 import { useInternetIdentity } from "@/lib/internet-identity";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import type { Backend, OfferView, Side, StatusView } from "../../backend";
+import type { Backend, OfferView, Side } from "../../backend";
 import { isProductionCanister } from "./useDefi";
 import { LEDGER_OF } from "./useDefiWallet";
 
@@ -52,7 +53,7 @@ async function findOpenOffer(
 ): Promise<OfferView | null> {
   let seen = 0;
   for (let page = 0; page < MAX_PAGES; page++) {
-    const res = await actor.defiOpenOffers(side, BigInt(page));
+    const res = await actor.defiBook(side, BigInt(page));
     const hit = res.offers.find((o) => o.id === id);
     if (hit) return hit;
     seen += res.offers.length;
@@ -80,8 +81,8 @@ function useRefresh() {
   return useCallback(async () => {
     await withTimeout(
       Promise.all(
-        ["wallet", "open", "mine", "summary", "trades"].map((k) =>
-          queryClient.invalidateQueries({ queryKey: ["defi", k] }),
+        ["wallet", "open", "mine", "summary", "trades", "fill", "fills"].map(
+          (k) => queryClient.invalidateQueries({ queryKey: ["defi", k] }),
         ),
       ).then(() => undefined),
       REFRESH_WAIT_MS,
@@ -138,22 +139,25 @@ export function useAcceptOffer() {
     async (
       seen: SeenOffer,
       onStep?: (s: AcceptStep) => void,
-    ): Promise<{ ok: true; status: StatusView } | Failure> => {
+    ): Promise<Accepted | Failure> => {
       if (!signer) return SESSION_FAILURE;
       const result = await runAccept(
         {
           ...ledgerDeps(signer),
           readOffer: (id, side) => findOpenOffer(signer.actor, id, side),
-          accept: async (id, side, sell, ask, feeBps) => {
-            const r = await signer.actor.defiAcceptOffer(
-              id,
-              side,
-              sell,
-              ask,
-              feeBps,
+          readMine: () => signer.actor.defiMyOffers(),
+          accept: async (s) => {
+            const r = await signer.actor.defiAcceptPart(
+              s.id,
+              s.side,
+              s.sellAmount,
+              s.askAmount,
+              s.feeBps,
+              s.filled,
+              s.take,
             );
             return r.__kind__ === "ok"
-              ? { ok: true, status: r.ok }
+              ? { ok: true, n: r.ok.n, status: r.ok.status }
               : { ok: false, err: r.err };
           },
           onStep,
@@ -181,6 +185,7 @@ export function useCreateOffer() {
       const result = await runCreate(
         {
           ...ledgerDeps(signer),
+          readMine: () => signer.actor.defiMyOffers(),
           create: async (i) => {
             const r = await signer.actor.defiCreateOffer(
               i.side,
