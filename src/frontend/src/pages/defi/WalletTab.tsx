@@ -28,7 +28,28 @@ export default function WalletTab() {
   const { isAuthenticated, login, principalId } = useAuth();
   const balances = useWalletBalances();
   const offers = useMyOffers(isAuthenticated);
-  const [sendAsset, setSendAsset] = useState<Asset | null>(null);
+  // What the dialog was opened with is kept, so it stays on screen if the session ends or a
+  // balance read fails while it is open.
+  const [sending, setSending] = useState<{
+    asset: Asset;
+    me: string;
+    balances: Record<Asset, bigint>;
+  } | null>(null);
+  // Never shown to another account. The key keeps its state when the screen around it changes.
+  const dialog = sending && (!principalId || sending.me === principalId) && (
+    <SendDialog
+      key="send"
+      open
+      onClose={() => setSending(null)}
+      me={sending.me}
+      balances={
+        sending.me === principalId
+          ? (balances.data ?? sending.balances)
+          : sending.balances
+      }
+      initialAsset={sending.asset}
+    />
+  );
 
   if (!isAuthenticated || !principalId) {
     return (
@@ -44,6 +65,7 @@ export default function WalletTab() {
             Sign in
           </Button>
         </div>
+        {dialog}
       </div>
     );
   }
@@ -98,7 +120,9 @@ export default function WalletTab() {
             <Button
               className="h-12 w-full text-base"
               disabled={!data}
-              onClick={() => setSendAsset(asset)}
+              onClick={() =>
+                data && setSending({ asset, me: principalId, balances: data })
+              }
               data-ocid={`defi.wallet.send.${asset.toLowerCase()}`}
             >
               <Send className="mr-2 size-4" aria-hidden="true" />
@@ -108,15 +132,7 @@ export default function WalletTab() {
         ))}
       </div>
 
-      {sendAsset && data && (
-        <SendDialog
-          open
-          onClose={() => setSendAsset(null)}
-          me={principalId}
-          balances={data}
-          initialAsset={sendAsset}
-        />
-      )}
+      {dialog}
     </div>
   );
 }
