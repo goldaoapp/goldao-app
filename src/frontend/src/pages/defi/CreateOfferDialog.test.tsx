@@ -30,6 +30,7 @@ vi.mock("./useDefi", () => ({
   useWatchedOffer: () => ({ data: watched }),
   useDefiConfig: () => ({ data: config }),
   useSwapPrice: () => ({ data: spot }),
+  useRecentTrades: () => ({ data: [] }),
   useSwapQuoteFor: (asset: string, amount: bigint | null) => {
     if (amount === null || quoteShare === null) {
       return { quote: null, loading: false };
