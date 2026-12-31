@@ -266,19 +266,19 @@ export function statusInfo(s: StatusView): StatusInfo {
       return {
         label: "Paying",
         tone: "warn",
-        help: "A payment is in progress. This takes a few seconds.",
+        help: "A payment is in progress. Keep this page open: the app keeps trying until it ends.",
       };
     case "Paid":
       return {
         label: "Settling",
         tone: "warn",
-        help: "The payment to the maker has been made. The escrow is being released to the taker, and it is retried until it succeeds.",
+        help: "The payment to the maker has been made and the escrow is being released to the taker. Keep this page open or come back later.",
       };
     case "Refunding":
       return {
         label: "Refunding",
         tone: "warn",
-        help: "The escrow is being returned to the maker, and it is retried until it succeeds.",
+        help: "The escrow is being returned to the maker. Keep this page open or come back later.",
       };
     case "Completed":
       return { label: "Completed", tone: "good", help: "The trade is done." };
@@ -292,7 +292,7 @@ export function statusInfo(s: StatusView): StatusInfo {
       return {
         label: "Under review",
         tone: "warn",
-        help: "A ledger call has no confirmed result. An admin has to check it. The escrow stays untouched meanwhile.",
+        help: "Under review. An admin has to check it. The funds stay where they are.",
       };
   }
 }
