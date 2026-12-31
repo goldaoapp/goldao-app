@@ -51,6 +51,17 @@ async function readDerivationOrigin(): Promise<string | undefined> {
   }
 }
 
+/** Name of the channel that tells the other tabs about sign-in changes. */
+const AUTH_CHANNEL = "goldao-auth";
+
+function principalText(identity: Identity | null): string | null {
+  try {
+    return identity?.getPrincipal().toText() ?? null;
+  } catch {
+    return null;
+  }
+}
+
 interface LoginOptions {
   /** Overrides the identityProvider (for example a different authorize URL). */
   identityProvider?: string;
@@ -100,6 +111,29 @@ export function InternetIdentityProvider({
   /** A sign-in window is open: its client must not be signed out under it. */
   const signingInRef = useRef(false);
   const derivationOriginRef = useRef<string | undefined>(undefined);
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const principalRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    principalRef.current = principalText(identity);
+  }, [identity]);
+
+  // Signing out or changing account in one tab closes the session shown in the others.
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(AUTH_CHANNEL);
+    channel.onmessage = (e: MessageEvent<{ principal: string | null }>) => {
+      const mine = principalRef.current;
+      if (signingInRef.current || !mine || e.data?.principal === mine) return;
+      setIdentity(null);
+      setIsAuthenticated(false);
+    };
+    channelRef.current = channel;
+    return () => {
+      channelRef.current = null;
+      channel.close();
+    };
+  }, []);
 
   const buildClient = useCallback((overrides?: LoginOptions): AuthClient => {
     return new AuthClient({
@@ -145,6 +179,7 @@ export function InternetIdentityProvider({
       .then((id) => {
         setIdentity(id);
         setIsAuthenticated(true);
+        channelRef.current?.postMessage({ principal: principalText(id) });
       })
       .catch(() => {})
       .finally(() => {
@@ -186,6 +221,7 @@ export function InternetIdentityProvider({
     void client.signOut().then(() => {
       setIdentity(null);
       setIsAuthenticated(false);
+      channelRef.current?.postMessage({ principal: null });
     });
   }, []);
 
