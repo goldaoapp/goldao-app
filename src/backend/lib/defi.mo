@@ -1,5 +1,4 @@
 import Map "mo:core/Map";
-import Set "mo:core/Set";
 import Nat "mo:core/Nat";
 import Int "mo:core/Int";
 import Array "mo:core/Array";
@@ -94,9 +93,9 @@ module {
     };
   };
 
-  // Memo of a leg. Different for every leg of every offer, and shorter than 32 bytes.
-  public func memo(id : Nat, leg : Leg) : Blob {
-    Text.encodeUtf8("d" # id.toText() # ":" # legCode(leg));
+  // Memo of a leg. Different for every leg of every offer and part, and shorter than 32 bytes.
+  public func memo(id : Nat, leg : Leg, n : Nat) : Blob {
+    Text.encodeUtf8("d" # id.toText() # ":" # legCode(leg) # (if (n == 0) "" else n.toText()));
   };
 
   // Memo of the swap fee sent to the treasury.
@@ -160,24 +159,78 @@ module {
 
   // Amounts
 
-  // Swap fee of a completed trade. Zero when it would not cover the ledger fee of sending it.
-  public func swapFeeOf(o : Offer) : Nat {
-    let fee = feeOf(sellAsset(o.side));
-    let c = o.sellAmount * Cfg.SWAP_FEE_BPS / 10_000;
-    if (c > fee) c else 0;
+  // Whether this offer pays a swap fee at all: the fee of the whole offer must cover the ledger fee
+  // of sending it.
+  public func paysSwapFee(o : Offer) : Bool {
+    o.sellAmount * Cfg.SWAP_FEE_BPS / 10_000 > feeOf(sellAsset(o.side));
   };
 
-  // What the taker receives from the escrow: the offer amount minus the ledger fee and the swap fee.
-  // What is left in the escrow is exactly the swap fee.
-  public func payoutAmount(o : Offer) : Nat {
-    let cost = feeOf(sellAsset(o.side)) + swapFeeOf(o);
-    if (o.sellAmount > cost) o.sellAmount - cost else 0;
+  public func remaining(o : Offer) : Nat {
+    if (o.sellAmount > o.filled) o.sellAmount - o.filled else 0;
   };
 
-  // What the maker gets back from the escrow: the offer amount minus the ledger fee. No swap fee.
+  // What the escrow must hold while no transfer out of it is in progress.
+  public func expectedEscrow(o : Offer) : Nat {
+    remaining(o) + o.swapHeld;
+  };
+
+  func divUp(a : Nat, b : Nat) : Nat {
+    (a + b - 1) / b;
+  };
+
+  // What the maker is paid for the first `sold` units. Rounded up, and exact for the whole offer.
+  func askUpTo(o : Offer, sold : Nat) : Nat {
+    divUp(sold * o.askAmount, o.sellAmount);
+  };
+
+  // The amounts of the next part of `sell` units, as the offer stands now.
+  public func partOf(o : Offer, sell : Nat, n : Nat) : Types.Part {
+    let before = o.filled;
+    let after = before + sell;
+    let ask : Nat = askUpTo(o, after) - askUpTo(o, before);
+    let swap : Nat = if (paysSwapFee(o)) after * Cfg.SWAP_FEE_BPS / 10_000 - before * Cfg.SWAP_FEE_BPS / 10_000 else 0;
+    { n; sell; ask; swap };
+  };
+
+  // Smallest part of this offer: the minimum of each asset and 1/MAX_PARTS of the offer.
+  public func minPart(o : Offer) : Nat {
+    let byShare = divUp(o.sellAmount, Cfg.MAX_PARTS);
+    let byAsk = divUp(minOf(askAsset(o.side)) * o.sellAmount, o.askAmount);
+    Nat.max(minOf(sellAsset(o.side)), Nat.max(byShare, byAsk));
+  };
+
+  // Taking all that is left is always allowed. A smaller part must reach the minimum and leave at
+  // least the minimum, so nothing is left that nobody could take.
+  public func sizeError(o : Offer, sell : Nat) : ?Text {
+    let rest = remaining(o);
+    if (sell > rest) return ?"There is not that much left in this offer.";
+    if (sell < rest) {
+      let min = minPart(o);
+      if (sell < min) return ?"The amount is below the minimum of this offer.";
+      if (rest - sell : Nat < min) return ?"What would be left is below the minimum. Take less or take all of it.";
+    };
+    // A part must stay worth more than two ledger fees, or the release could leave nothing.
+    if (sell < 2 * feeOf(sellAsset(o.side))) return ?"This offer is too small for the current ledger fee.";
+    null;
+  };
+
+  // What the buyer of a part receives from the escrow: the part minus the ledger fee and its share of
+  // the swap fee, which stays in the escrow.
+  public func payoutAmount(o : Offer, part : Types.Part) : Nat {
+    let cost = feeOf(sellAsset(o.side)) + part.swap;
+    if (part.sell > cost) part.sell - cost else 0;
+  };
+
+  // A held swap fee too small to be sent goes back to the maker with the refund.
+  public func foldedSwapFee(o : Offer) : Nat {
+    if (o.swapHeld <= feeOf(sellAsset(o.side))) o.swapHeld else 0;
+  };
+
+  // What the maker gets back from the escrow: what is left, minus the ledger fee.
   public func refundAmount(o : Offer) : Nat {
     let fee = feeOf(sellAsset(o.side));
-    if (o.sellAmount > fee) o.sellAmount - fee else 0;
+    let total = remaining(o) + foldedSwapFee(o);
+    if (total > fee) total - fee else 0;
   };
 
   // Ledger call arguments. Everything comes from the stored offer and the stamp kept in its status.
@@ -189,19 +242,19 @@ module {
       to = { owner = me; subaccount = ?escrowSub(o.id) };
       amount = o.sellAmount;
       fee = ?feeOf(sellAsset(o.side));
-      memo = ?memo(o.id, #deposit);
+      memo = ?memo(o.id, #deposit, 0);
       created_at_time = ?stamp;
     };
   };
 
-  public func askArgs(o : Offer, taker : Principal, stamp : Nat64) : Icrc.TransferFromArgs {
+  public func askArgs(o : Offer, part : Types.Part, taker : Principal, stamp : Nat64) : Icrc.TransferFromArgs {
     {
       spender_subaccount = ?spenderSub();
       from = Icrc.account(taker);
       to = Icrc.account(o.maker);
-      amount = o.askAmount;
+      amount = part.ask;
       fee = ?feeOf(askAsset(o.side));
-      memo = ?memo(o.id, #ask);
+      memo = ?memo(o.id, #ask, part.n);
       created_at_time = ?stamp;
     };
   };
@@ -217,19 +270,18 @@ module {
     };
   };
 
-  public func payoutArgs(o : Offer, taker : Principal, stamp : Nat64) : Icrc.TransferArgs {
-    escrowTransfer(o, Icrc.account(taker), payoutAmount(o), memo(o.id, #payout), stamp);
+  public func payoutArgs(o : Offer, part : Types.Part, taker : Principal, stamp : Nat64) : Icrc.TransferArgs {
+    escrowTransfer(o, Icrc.account(taker), payoutAmount(o, part), memo(o.id, #payout, part.n), stamp);
   };
 
   public func refundArgs(o : Offer, stamp : Nat64) : Icrc.TransferArgs {
-    escrowTransfer(o, Icrc.account(o.maker), refundAmount(o), memo(o.id, #refund), stamp);
+    escrowTransfer(o, Icrc.account(o.maker), refundAmount(o), memo(o.id, #refund, 0), stamp);
   };
 
   // The swap fee goes to the fixed treasury account, minus the ledger fee of this transfer.
   public func swapFeeArgs(o : Offer, stamp : Nat64) : Icrc.TransferArgs {
-    let c = swapFeeOf(o);
     let fee = feeOf(sellAsset(o.side));
-    let amount = if (c > fee) c - fee else 0;
+    let amount = if (o.swapHeld > fee) o.swapHeld - fee else 0;
     escrowTransfer(o, Icrc.account(Principal.fromText(Cfg.TREASURY)), amount, swapFeeMemo(o.id), stamp);
   };
 
@@ -250,17 +302,17 @@ module {
     now >= o.expiresAt;
   };
 
-  public func acceptError(o : Offer, taker : Principal, expectedSide : Side, expectedSell : Nat, expectedAsk : Nat, now : Int) : ?Text {
+  public func acceptError(o : Offer, taker : Principal, expectedSide : Side, expectedSell : Nat, expectedAsk : Nat, expectedFilled : Nat, sell : Nat, now : Int) : ?Text {
     switch (o.status) {
       case (#Open) {};
       case (_) return ?"This offer is not open.";
     };
     if (isExpired(o, now)) return ?"This offer has expired.";
     if (o.maker == taker) return ?"You cannot accept your own offer.";
-    // An offer must stay worth more than two ledger fees, or the release could leave nothing.
-    if (o.sellAmount < 2 * feeOf(sellAsset(o.side))) return ?"This offer is too small for the current ledger fee.";
     if (o.side != expectedSide or o.sellAmount != expectedSell or o.askAmount != expectedAsk) return ?"The offer changed. Review it and try again.";
-    null;
+    // The buyer states how much was sold when they chose, so a repeated call cannot buy twice.
+    if (o.filled != expectedFilled) return ?"Someone else took part of this offer first. Review it again.";
+    sizeError(o, sell);
   };
 
   // Only the maker can cancel, and only while the offer is open. The cooldown does not apply.
@@ -292,6 +344,15 @@ module {
     };
   };
 
+  public func partIn(s : Status) : ?Types.Part {
+    switch (s) {
+      case (#Locked(d)) ?d.part;
+      case (#Paid(d)) ?d.part;
+      case (#NeedsReview(d)) d.part;
+      case (_) null;
+    };
+  };
+
   public func statusView(s : Status) : Types.StatusView {
     switch (s) {
       case (#Creating(_)) #Creating;
@@ -316,12 +377,17 @@ module {
       expiresAt = o.expiresAt;
       taker = takerOf(o.status);
       status = statusView(o.status);
+      filled = o.filled;
+      minPart = minPart(o);
+      swapHeld = o.swapHeld;
+      part = partIn(o.status);
     };
   };
 
-  // Open offers of one side, best price first, one page.
-  public func openOffers(st : DefiState, side : Side, now : Int, page : Nat) : Types.OfferPage {
-    let all = st.offers.values().toArray().filter(func(o) { o.side == side and o.status == #Open and not isExpired(o, now) });
+  // Open offers of one side, best price first, one page. With `partly` false, offers that already
+  // sold a part are left out.
+  public func openOffers(st : DefiState, side : Side, now : Int, page : Nat, partly : Bool) : Types.OfferPage {
+    let all = st.offers.values().toArray().filter(func(o) { o.side == side and o.status == #Open and not isExpired(o, now) and (partly or o.filled == 0) });
     let sorted = all.sort(compareOffers);
     let from = page * Cfg.PAGE_SIZE;
     let slice = Array.tabulate(
@@ -334,6 +400,24 @@ module {
   public func offersOf(st : DefiState, p : Principal) : [Types.OfferView] {
     let mine = st.offers.values().toArray().filter(func(o) { o.maker == p or takerOf(o.status) == ?p });
     Array.tabulate(mine.size(), func(i) { offerView(mine[mine.size() - 1 - i]) });
+  };
+
+  public func tradeView(t : Types.Trade) : Types.TradeView {
+    { offerId = t.offerId; at = t.at; side = t.side; goldao = t.goldao; icp = t.icp; askBlock = t.askBlock; payoutBlock = t.payoutBlock; n = t.n };
+  };
+
+  // What happened with one part, from what is stored. Nothing is deduced from a missing record.
+  public func fillStatus(st : DefiState, id : Nat, n : Nat) : Types.FillStatus {
+    if (st.trades.any(func(t) { t.offerId == id and t.n == n })) return #completed;
+    let o = switch (st.offers.get(id)) { case (?o) o; case null return #unknown };
+    switch (partIn(o.status)) { case (?part) { if (part.n == n) return #pending }; case null {} };
+    if (o.unpaid.any(func(x) { x == n })) return #notPaid;
+    #unknown;
+  };
+
+  public func addUnpaid(o : Offer, n : Nat) {
+    let all = o.unpaid.concat([n]);
+    o.unpaid := if (all.size() > Cfg.MAX_UNPAID) Array.tabulate(Cfg.MAX_UNPAID, func(i) { all[all.size() - Cfg.MAX_UNPAID + i] }) else all;
   };
 
   // Bookkeeping with bounded size
@@ -364,13 +448,12 @@ module {
     st.trades := if (all.size() > Cfg.MAX_TRADES) Array.tabulate(Cfg.MAX_TRADES, func(i) { all[all.size() - Cfg.MAX_TRADES + i] }) else all;
   };
 
-  // Removes the oldest closed offers while there are more records than the cap.
-  // Removes the oldest closed records past MAX_RECORDS. A trade whose swap fee is still in its
+  // Removes the oldest closed records past MAX_RECORDS. An offer whose swap fee is still in its
   // escrow is kept, so an admin can still send that fee.
-  public func prune(st : DefiState, feePending : Set.Set<Nat>) {
+  public func prune(st : DefiState) {
     if (st.offers.size() <= Cfg.MAX_RECORDS) return;
     var excess : Nat = st.offers.size() - Cfg.MAX_RECORDS;
-    let doomed = st.offers.entries().filterMap(func((id, o)) { if (isClosed(o.status) and not feePending.contains(id)) ?id else null }).toArray();
+    let doomed = st.offers.entries().filterMap(func((id, o)) { if (isClosed(o.status) and o.swapHeld == 0) ?id else null }).toArray();
     var i = 0;
     while (excess > 0 and i < doomed.size()) {
       st.offers.remove(doomed[i]);
@@ -387,8 +470,8 @@ module {
       if (o.status == #Open and not isExpired(o, now)) {
         openOffers += 1;
         switch (o.side) {
-          case (#sellGoldao) openGoldao += o.sellAmount;
-          case (#sellIcp) openIcp += o.sellAmount;
+          case (#sellGoldao) openGoldao += remaining(o);
+          case (#sellIcp) openIcp += remaining(o);
         };
       };
     };
