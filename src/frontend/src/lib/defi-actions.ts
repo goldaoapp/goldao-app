@@ -158,17 +158,43 @@ export function clearUnsureForTests(me: string): void {
 /** One operation at a time per wallet, whatever it is: they all spend the same balance. */
 const busyWallets = new Set<string>();
 
+const BUSY_MESSAGE = "Another operation is in progress. Wait for it to finish.";
+
+/** Runs `job` only when no other tab of this browser is operating the same wallet. */
+async function withWalletLock<T>(
+  me: string,
+  job: () => Promise<T>,
+): Promise<T | Failure> {
+  const locks = globalThis.navigator?.locks;
+  if (!locks) return job();
+  return locks.request(
+    `goldao-wallet-${me}`,
+    { ifAvailable: true },
+    async (lock) => (lock ? job() : fail("busy", BUSY_MESSAGE)),
+  );
+}
+
+const NETWORK_MESSAGE =
+  "Could not reach the network. Check your connection and try again.";
+
+/** Signs that a message comes from the network layer and not from this app. */
+const TECHNICAL = /fetch|network|request|status:|body:|https?:|replica|\n/i;
+
+/** A thrown error as the person should read it. The technical detail stays in the console. */
 const clean = (e: unknown): string => {
   const text = e instanceof Error ? e.message : String(e);
-  return text.length > 200 ? `${text.slice(0, 200)}…` : text;
+  if (text.length <= 200 && !TECHNICAL.test(text)) return text;
+  console.error(e);
+  return NETWORK_MESSAGE;
 };
 
 /** The last call was sent but no answer came back: it may have gone through. */
 const unknownOutcome = (me: string, e: unknown): Failure => {
   unsure.add(me);
+  console.error(e);
   return fail(
     "unknown",
-    `The result could not be confirmed (${clean(e)}). Check My offers and your balance, then reload the page before trying again.`,
+    "The result could not be confirmed. Check My offers and your balance, then reload the page before trying again.",
   );
 };
 
@@ -198,15 +224,19 @@ async function gate(
  * the authorization are read, so no authorization fee is spent on an offer that cannot be taken.
  * The desk checks the balance and the authorization again on the ledger before it moves anything.
  */
-export async function runAccept(
+export function runAccept(
+  deps: AcceptDeps,
+  seen: SeenOffer,
+): Promise<{ ok: true; status: StatusView } | Failure> {
+  return withWalletLock(deps.me, () => acceptNow(deps, seen));
+}
+
+async function acceptNow(
   deps: AcceptDeps,
   seen: SeenOffer,
 ): Promise<{ ok: true; status: StatusView } | Failure> {
   if (busyWallets.has(deps.me)) {
-    return fail(
-      "busy",
-      "Another operation is in progress. Wait for it to finish.",
-    );
+    return fail("busy", BUSY_MESSAGE);
   }
   if (unsure.has(deps.me)) return fail("unsure", UNSURE_MESSAGE);
   busyWallets.add(deps.me);
@@ -248,7 +278,7 @@ export async function runAccept(
       seen.askAmount,
       seen.feeBps,
     );
-    if (!res.ok) return fail("rejected", clean(res.err));
+    if (!res.ok) return fail("rejected", res.err);
     return { ok: true, status: res.status };
   } catch (e) {
     return reachedFinalCall
@@ -266,21 +296,39 @@ export type SendDeps = {
   transfer: (asset: Asset, to: string, amount: bigint) => Promise<void>;
 };
 
+export type SendInput = {
+  asset: Asset;
+  to: string;
+  amount: bigint;
+  /** True when an unconfirmed send is being repeated. */
+  retry?: boolean;
+};
+
+/** Forgets an unconfirmed send that the person checked and discarded. */
+export function forgetUnsure(me: string): void {
+  unsure.delete(me);
+}
+
 /**
  * Sends tokens from the person's wallet. The address and the funds are checked again right before
  * signing, and a second send from the same wallet cannot start while one is in progress.
  */
-export async function runSend(
+export function runSend(
   deps: SendDeps,
-  input: { asset: Asset; to: string; amount: bigint },
+  input: SendInput,
+): Promise<Pass | Failure> {
+  return withWalletLock(deps.me, () => sendNow(deps, input));
+}
+
+async function sendNow(
+  deps: SendDeps,
+  input: SendInput,
 ): Promise<Pass | Failure> {
   if (busyWallets.has(deps.me)) {
-    return fail(
-      "busy",
-      "Another operation is in progress. Wait for it to finish.",
-    );
+    return fail("busy", BUSY_MESSAGE);
   }
-  if (unsure.has(deps.me)) {
+  // Repeating the same unconfirmed send is allowed: the ledger never runs it twice.
+  if (unsure.has(deps.me) && !input.retry) {
     return fail("unsure", UNSURE_MESSAGE);
   }
   busyWallets.add(deps.me);
@@ -290,6 +338,7 @@ export async function runSend(
     if (input.amount <= 0n) return fail("amount", "Enter an amount.");
     // The ledger refuses a transfer the balance cannot cover, without charging a fee.
     await deps.transfer(input.asset, to.principal, input.amount);
+    if (input.retry) unsure.delete(deps.me);
     return { ok: true };
   } catch (e) {
     // "unknown": the transfer may have gone through, so the person must check before trying again.
@@ -355,15 +404,19 @@ export function termsProblem(
  * Publishes an offer. The tokens to sell are authorized for exactly the amount plus the fee, then
  * the desk moves them into escrow. The ledger refuses the deposit when either is missing.
  */
-export async function runCreate(
+export function runCreate(
+  deps: CreateDeps,
+  input: CreateInput,
+): Promise<{ ok: true; id: bigint } | Failure> {
+  return withWalletLock(deps.me, () => createNow(deps, input));
+}
+
+async function createNow(
   deps: CreateDeps,
   input: CreateInput,
 ): Promise<{ ok: true; id: bigint } | Failure> {
   if (busyWallets.has(deps.me)) {
-    return fail(
-      "busy",
-      "Another operation is in progress. Wait for it to finish.",
-    );
+    return fail("busy", BUSY_MESSAGE);
   }
   if (unsure.has(deps.me)) return fail("unsure", UNSURE_MESSAGE);
   busyWallets.add(deps.me);
@@ -398,7 +451,7 @@ export async function runCreate(
     deps.onStep?.("create");
     reachedFinalCall = true;
     const res = await deps.create(input);
-    if (!res.ok) return fail("rejected", clean(res.err));
+    if (!res.ok) return fail("rejected", res.err);
     return { ok: true, id: res.id };
   } catch (e) {
     return reachedFinalCall
