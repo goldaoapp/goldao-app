@@ -35,18 +35,32 @@ function offer(
     sellAmount: sell,
     askAmount: ask,
     expiresAt: BigInt(Date.now() + 6 * 86_400_000) * NS,
+    filled: 0n,
+    minPart: 0n,
+    swapHeld: 0n,
     createdAt: BigInt(Date.now()) * NS,
   };
 }
 
 const mine = [
   offer(1, "sellGoldao", 1_089n * E8S, (28n * E8S) / 10n, "Open"),
-  offer(2, "sellGoldao", 7_600n * E8S, 20n * E8S, "Completed", OTHER),
   offer(3, "sellIcp", 2n * E8S, 772n * E8S, "Completed"),
   offer(4, "sellGoldao", 500n * E8S, 1n * E8S, "Cancelled"),
   offer(5, "sellIcp", 1n * E8S, 380n * E8S, "Locked", OTHER),
 ];
+const bought = {
+  offerId: 2n,
+  n: 1n,
+  at: BigInt(Date.now()) * NS,
+  side: "sellGoldao",
+  goldao: 7_600n * E8S,
+  icp: 20n * E8S,
+  askBlock: 1n,
+  payoutBlock: 2n,
+};
+let fills: unknown[] | undefined = [bought];
 vi.mock("./useDefi", () => ({
+  useMyFills: () => ({ data: fills }),
   useMyOffers: () => ({ data: mine, isLoading: false, isError: false }),
   useNow: () => Date.now(),
 }));
@@ -57,6 +71,28 @@ afterEach(cleanup);
 const rows = () => screen.queryAllByRole("listitem");
 
 describe("MyOffers", () => {
+  it("shows a buyer the amounts of their part while it is being paid", () => {
+    mine.push({
+      ...offer(6, "sellGoldao", 10_000n * E8S, 50n * E8S, "Locked", OTHER),
+      part: { sell: 1_000n * E8S, ask: 5n * E8S } as never,
+    });
+    render(<MyOffers />);
+    expect(
+      rows().some((r) => r.textContent?.includes("Buy 1,000 GOLDAO for 5 ICP")),
+    ).toBe(true);
+    mine.pop();
+  });
+
+  it("lists own sales while the purchases are being read", () => {
+    fills = undefined;
+    render(<MyOffers />);
+    fireEvent.click(screen.getByRole("button", { name: /Completed/ }));
+    expect(screen.getByText("Loading your purchases…")).toBeTruthy();
+    // The line of the notice and the own offer that is completed.
+    expect(rows().length).toBe(2);
+    fills = [bought];
+  });
+
   it("shows open offers and trades still moving first, with the count of each filter", () => {
     render(
       <MyOffers
