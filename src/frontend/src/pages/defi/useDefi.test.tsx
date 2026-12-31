@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 const state = { fail: false };
 const actor = {
-  defiOpenOffers: vi.fn(async () => {
+  defiBook: vi.fn(async () => {
     if (state.fail) throw new Error("net");
     return { offers: [{ id: 1n }], total: 1n };
   }),
