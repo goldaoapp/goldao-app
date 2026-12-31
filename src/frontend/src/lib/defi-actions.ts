@@ -296,39 +296,25 @@ export type SendDeps = {
   transfer: (asset: Asset, to: string, amount: bigint) => Promise<void>;
 };
 
-export type SendInput = {
-  asset: Asset;
-  to: string;
-  amount: bigint;
-  /** True when an unconfirmed send is being repeated. */
-  retry?: boolean;
-};
-
-/** Forgets an unconfirmed send that the person checked and discarded. */
-export function forgetUnsure(me: string): void {
-  unsure.delete(me);
-}
-
 /**
  * Sends tokens from the person's wallet. The address and the funds are checked again right before
  * signing, and a second send from the same wallet cannot start while one is in progress.
  */
 export function runSend(
   deps: SendDeps,
-  input: SendInput,
+  input: { asset: Asset; to: string; amount: bigint },
 ): Promise<Pass | Failure> {
   return withWalletLock(deps.me, () => sendNow(deps, input));
 }
 
 async function sendNow(
   deps: SendDeps,
-  input: SendInput,
+  input: { asset: Asset; to: string; amount: bigint },
 ): Promise<Pass | Failure> {
   if (busyWallets.has(deps.me)) {
     return fail("busy", BUSY_MESSAGE);
   }
-  // Repeating the same unconfirmed send is allowed: the ledger never runs it twice.
-  if (unsure.has(deps.me) && !input.retry) {
+  if (unsure.has(deps.me)) {
     return fail("unsure", UNSURE_MESSAGE);
   }
   busyWallets.add(deps.me);
@@ -338,7 +324,6 @@ async function sendNow(
     if (input.amount <= 0n) return fail("amount", "Enter an amount.");
     // The ledger refuses a transfer the balance cannot cover, without charging a fee.
     await deps.transfer(input.asset, to.principal, input.amount);
-    if (input.retry) unsure.delete(deps.me);
     return { ok: true };
   } catch (e) {
     // "unknown": the transfer may have gone through, so the person must check before trying again.
