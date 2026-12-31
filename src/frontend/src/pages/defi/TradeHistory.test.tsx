@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LogEntry, Trade } from "../../backend";
+import type { LogEntry, TradeView } from "../../backend";
 
 const E8S = 100_000_000n;
 const NOW_NS = BigInt(Date.now()) * 1_000_000n;
@@ -15,7 +15,7 @@ const DAY_NS = 86_400_000_000_000n;
 const ME = Principal.fromText("aaaaa-aa");
 
 // 23 trades, oldest first as the backend returns them.
-const trades: Trade[] = Array.from({ length: 23 }, (_, i) => ({
+const trades: TradeView[] = Array.from({ length: 23 }, (_, i) => ({
   at: NOW_NS - BigInt(23 - i) * 60_000_000_000n,
   icp: 10n * E8S,
   goldao: BigInt(3_700 + i) * E8S,
@@ -23,6 +23,7 @@ const trades: Trade[] = Array.from({ length: 23 }, (_, i) => ({
   askBlock: BigInt(1_000 + i),
   payoutBlock: BigInt(2_000 + i),
   offerId: BigInt(i + 1),
+  n: 1n,
 }));
 const activity: LogEntry[] = [
   { at: NOW_NS - 2n * DAY_NS, by: ME, code: "created", text: "", offerId: 1n },
@@ -61,7 +62,10 @@ describe("TradeHistory", () => {
     render(<TradeHistory />);
     expect(bodyRows().length).toBe(10);
     expect(bodyRows()[0].textContent).toContain("3,722");
-    fireEvent.click(screen.getByRole("button", { name: "3" }));
+    const next = screen.getByRole("button", { name: "Next page" });
+    fireEvent.click(next);
+    fireEvent.click(next);
+    expect(screen.getByText("3 / 3")).toBeTruthy();
     expect(bodyRows().length).toBe(3);
     fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
     expect(bodyRows().length).toBe(10);
