@@ -8,9 +8,9 @@ import {
   isTradable,
   rateOf,
   takerLegs,
-  takerReceives,
   timeLeft,
 } from "@/lib/defi-format";
+import { partReceives } from "@/lib/defi-parts";
 import { SEND_FEE } from "@/lib/defi-wallet";
 import { inkFaint, inkMid } from "@/lib/term-ui";
 import { cn } from "@/lib/utils";
@@ -73,9 +73,11 @@ export function deltaOf(
   swapFeeBps: bigint,
 ): number | null {
   const { get, pay } = takerLegs(o);
+  // `o` is what is left of an offer. The desk decides the swap fee by the size of the whole one.
+  const whole = { ...o, sellAmount: o.sellAmount + o.filled };
   return deltaVsSwap(
     afterTakerFees(
-      takerReceives(get.amount, SEND_FEE[get.asset], swapFeeBps),
+      partReceives(whole, get.amount, swapFeeBps),
       pay.amount,
       SEND_FEE[pay.asset],
     ),
