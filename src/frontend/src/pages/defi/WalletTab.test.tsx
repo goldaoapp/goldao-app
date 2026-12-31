@@ -31,6 +31,7 @@ vi.mock("./useDefi", () => ({
         status: { __kind__: "Open", Open: null },
         side: "sellGoldao",
         sellAmount: 1_089n * E8S,
+        filled: 0n,
         askAmount: 3n * E8S,
         expiresAt: 0n,
         createdAt: 0n,
