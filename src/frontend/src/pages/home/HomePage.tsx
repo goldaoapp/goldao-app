@@ -21,6 +21,7 @@ const panel =
 export default function HomePage() {
   // Home figures change slowly: refreshed every 5 minutes.
   const { params: liveParams, extra } = useLiveData(5 * 60_000);
+  const [supply, setSupply] = useState<number | null>(null);
 
   const stats = useMemo(() => {
     const full: FairValueParams = { ...DEFAULTS, ...liveParams };
@@ -103,9 +104,9 @@ export default function HomePage() {
       </section>
 
       {/* Burn — the main element */}
-      <BurnBar />
+      <BurnBar onSupply={setSupply} />
 
-      {/* Three panels */}
+      {/* Market, tokenomics, and treasury + governance stacked */}
       <section className="grid gap-4 md:grid-cols-3">
         <div className={cn(panel, "p-5")}>
           <PanelLabel info="Market: how many GOLDAO one ICP buys right now on ICPSwap. Equilibrium: the ratio at which holding GOLDAO yields the same as staking ICP in the NNS. Market above equilibrium = GOLDAO comparatively cheap.">
@@ -164,44 +165,53 @@ export default function HomePage() {
           </div>
         </div>
 
-        <div className={cn(panel, "p-5")}>
-          <PanelLabel info="Assets held by Gold DAO: the NNS neuron (source of all ICP rewards), the OGY neuron staked in ORIGYN's SNS and the WTN neurons in WaterNeuron.">
-            Treasury Overview
-          </PanelLabel>
-          <div className="mt-2">
-            <KV icon="/logos/icp.png" k="ICP · NNS neuron" v={fmtIcpStaked} />
-            <KV icon="/logos/ogy.png" k="OGY · ORIGYN" v={fmtOgy} />
-            <KV
-              icon="/logos/wtn.png"
-              iconFallback="W"
-              k="WTN · WaterNeuron"
-              v={fmtWtn}
-            />
-          </div>
-        </div>
+        <TokenomicsPanel
+          supply={supply}
+          locked={extra.goldaoLocked}
+          dissolved={extra.goldaoDissolved}
+        />
 
-        <div className={cn(panel, "p-5")}>
-          <PanelLabel info="SNS governance: open proposals vs all ever submitted, distinct neuron holders, and the next weekly ICP/OGY reward distribution.">
-            Governance
-          </PanelLabel>
-          <div className="mt-2">
-            <KV
-              k="Active / Total Proposals"
-              v={
-                extra.proposalsActive !== null && extra.proposalsTotal !== null
-                  ? `${extra.proposalsActive} / ${extra.proposalsTotal}`
-                  : "—"
-              }
-            />
-            <KV
-              k="Members"
-              v={
-                extra.members !== null
-                  ? extra.members.toLocaleString("en-US")
-                  : "—"
-              }
-            />
-            <KV k="Next rewards" v={nextLabel} strong />
+        <div className="flex flex-col gap-4">
+          <div className={cn(panel, "flex-1 px-5 pb-2 pt-4")}>
+            <PanelLabel info="Assets held by Gold DAO: the NNS neuron (source of all ICP rewards), the OGY neuron staked in ORIGYN's SNS and the WTN neurons in WaterNeuron.">
+              Treasury Overview
+            </PanelLabel>
+            <div className="mt-1">
+              <KV icon="/logos/icp.png" k="ICP · NNS neuron" v={fmtIcpStaked} />
+              <KV icon="/logos/ogy.png" k="OGY · ORIGYN" v={fmtOgy} />
+              <KV
+                icon="/logos/wtn.png"
+                iconFallback="W"
+                k="WTN · WaterNeuron"
+                v={fmtWtn}
+              />
+            </div>
+          </div>
+
+          <div className={cn(panel, "flex-1 px-5 pb-2 pt-4")}>
+            <PanelLabel info="SNS governance: open proposals vs all ever submitted, distinct neuron holders, and the next weekly ICP/OGY reward distribution.">
+              Governance
+            </PanelLabel>
+            <div className="mt-1">
+              <KV
+                k="Active / Total Proposals"
+                v={
+                  extra.proposalsActive !== null &&
+                  extra.proposalsTotal !== null
+                    ? `${extra.proposalsActive} / ${extra.proposalsTotal}`
+                    : "—"
+                }
+              />
+              <KV
+                k="Members"
+                v={
+                  extra.members !== null
+                    ? extra.members.toLocaleString("en-US")
+                    : "—"
+                }
+              />
+              <KV k="Next rewards" v={nextLabel} strong />
+            </div>
           </div>
         </div>
       </section>
@@ -280,6 +290,99 @@ function KV({
       >
         {v}
       </span>
+    </div>
+  );
+}
+
+/** Where the existing GOLDAO is today. The three parts always add up to the current supply. */
+function TokenomicsPanel({
+  supply,
+  locked,
+  dissolved,
+}: {
+  supply: number | null;
+  locked: number | null;
+  dissolved: number | null;
+}) {
+  const liquid =
+    supply !== null && locked !== null && dissolved !== null
+      ? supply - locked - dissolved
+      : null;
+  const parts = [
+    {
+      label: "Locked",
+      value: locked,
+      color: "bg-[var(--term-gold)]",
+    },
+    {
+      label: "Dissolved",
+      value: dissolved,
+      color: "bg-[var(--term-ink-faint)]",
+    },
+    {
+      label: "Liquid",
+      value: liquid,
+      color: "bg-[var(--term-green)]",
+    },
+  ];
+  const pct = (v: number | null) =>
+    v !== null && supply ? (v / supply) * 100 : null;
+  const fmtPct = (v: number | null) => {
+    const p = pct(v);
+    return p !== null ? `${p.toFixed(1)}%` : "—";
+  };
+
+  return (
+    <div className={cn(panel, "p-5")}>
+      <PanelLabel info="Share of the GOLDAO that exists today (burned GOLDAO not included). Locked: in neurons with a dissolve delay, including those already dissolving. Dissolved: in neurons that already finished dissolving, claimable at any time. Liquid: everything outside neurons (wallets, pools, exchanges, canisters).">
+        Tokenomics
+      </PanelLabel>
+      <div className={cn("mt-3 font-mono text-[11px]", inkMid)}>
+        Locked supply
+      </div>
+      <div
+        className={cn("font-display text-3xl font-semibold tabular-nums", ink)}
+        data-testid="locked-supply"
+      >
+        {locked !== null ? `${(locked / 1e6).toFixed(1)}M` : "—"}
+      </div>
+      <div className={cn("mt-1 font-mono text-xs", inkMid)}>
+        {fmtPct(locked)} of current supply
+      </div>
+      <div
+        className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full bg-[var(--term-border-faint)]"
+        aria-hidden="true"
+      >
+        {liquid !== null &&
+          parts.map((p) => (
+            <div
+              key={p.label}
+              className={p.color}
+              style={{ width: `${pct(p.value) ?? 0}%` }}
+            />
+          ))}
+      </div>
+      <div className="mt-3">
+        {parts.map((p) => (
+          <div
+            key={p.label}
+            className="flex items-center justify-between gap-3 border-t border-[color:var(--term-border-faint)] py-2.5 font-mono text-[13px] first:border-t-0"
+          >
+            <span className={cn("flex min-w-0 items-center gap-2", inkMid)}>
+              <span className={cn("size-2 shrink-0 rounded-full", p.color)} />
+              <span className="truncate">{p.label}</span>
+            </span>
+            <span className="whitespace-nowrap tabular-nums">
+              <span className={cn("text-[14px]", ink)}>
+                {p.value !== null ? `${(p.value / 1e6).toFixed(1)}M` : "—"}
+              </span>
+              <span className={cn("ml-2 inline-block w-11 text-right", inkMid)}>
+                {fmtPct(p.value)}
+              </span>
+            </span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
