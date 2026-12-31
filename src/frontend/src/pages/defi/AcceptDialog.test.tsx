@@ -18,6 +18,7 @@ let quote: bigint | null = 93_500n * 100_000_000n;
 let quoteLoading = false;
 let configError = false;
 let watched: StatusView | undefined;
+let fill: string | undefined;
 vi.mock("@/context/AuthContext", () => ({
   useAuth: () => ({ principalId: "me" }),
 }));
@@ -26,6 +27,7 @@ vi.mock("./useDefi", () => ({
   useSwapQuotes: () => [quote],
   useSwapQuoteState: () => ({ quote, loading: quoteLoading }),
   useWatchedOffer: () => ({ data: watched }),
+  useFillStatus: () => ({ data: fill }),
   useDefiConfig: () => ({
     data: feeBps === undefined ? undefined : { swapFeeBps: feeBps },
     isError: configError,
@@ -42,6 +44,9 @@ const offer: OfferView = {
   status: { __kind__: "Open", Open: null },
   askAmount: 260n * E8S,
   expiresAt: 0n,
+  filled: 0n,
+  minPart: 0n,
+  swapHeld: 0n,
   createdAt: 0n,
   side: "sellGoldao" as Side,
   sellAmount: 100_000n * E8S,
@@ -55,6 +60,7 @@ beforeEach(() => {
   quoteLoading = false;
   configError = false;
   watched = undefined;
+  fill = undefined;
 });
 afterEach(cleanup);
 
@@ -237,6 +243,9 @@ describe("AcceptDialog", () => {
       side: "sellGoldao",
       sellAmount: 100_000n * E8S,
       askAmount: 260n * E8S,
+      filled: 0n,
+      minPart: 0n,
+      take: 100_000n * E8S,
       feeBps: 30n,
     });
   });
@@ -303,10 +312,38 @@ describe("AcceptDialog", () => {
       expect(screen.getByText("Your payment was sent.")).toBeTruthy(),
     );
     expect(screen.getByText("Releasing")).toBeTruthy();
-    watched = { __kind__: "Completed" } as unknown as StatusView;
+    fill = "completed";
     view.rerender(<AcceptDialog offer={offer} onClose={() => {}} />);
     expect(screen.getByText("You received")).toBeTruthy();
     await waitFor(() => expect(screen.getByText("99,690 GOLDAO")).toBeTruthy());
+  });
+
+  it("says Not paid only when the desk says so for that part", async () => {
+    accept.mockResolvedValue({
+      ok: true,
+      n: 2n,
+      status: { __kind__: "Locked", Locked: null },
+    });
+    const view = open();
+    fireEvent.click(button());
+    await waitFor(() => expect(screen.getByText("Pending")).toBeTruthy());
+    fill = "unknown";
+    view.rerender(<AcceptDialog offer={offer} onClose={() => {}} />);
+    expect(screen.queryByText("Not paid")).toBeNull();
+    fill = "notPaid";
+    view.rerender(<AcceptDialog offer={offer} onClose={() => {}} />);
+    expect(screen.getByText("Not paid")).toBeTruthy();
+  });
+
+  it("takes a part as delivered when the offer is open again after paying", async () => {
+    accept.mockResolvedValue({
+      ok: true,
+      n: 1n,
+      status: { __kind__: "Open", Open: null },
+    });
+    open();
+    fireEvent.click(button());
+    await waitFor(() => expect(screen.getByText("You received")).toBeTruthy());
   });
 
   it("does not warn about the balance while paying or after paying", async () => {
