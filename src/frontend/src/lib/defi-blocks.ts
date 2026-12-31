@@ -301,11 +301,15 @@ export async function checkAskBlock(
   index: bigint,
 ): Promise<{ checks: BlockCheck[]; ok: boolean }> {
   const { pay } = takerLegs(offer);
+  // The payment in review is the one of a part: its own amount and memo.
+  const part = offer.part;
+  const amount = part ? part.ask : pay.amount;
   const [found, want] = await Promise.all([
     readTransfer(pay.asset, index),
     expectedAccounts(pay.asset, offer),
   ]);
-  const memo = `d${offer.id.toString()}:a`;
+  const n = part && part.n > 0n ? part.n.toString() : "";
+  const memo = `d${offer.id.toString()}:a${n}`;
   const none = "no transfer in this block";
   const checks: BlockCheck[] = [
     {
@@ -322,9 +326,9 @@ export async function checkAskBlock(
     },
     {
       label: "Amount",
-      expected: pay.amount.toString(),
+      expected: amount.toString(),
       found: found ? found.amount.toString() : none,
-      ok: !!found && found.amount === pay.amount,
+      ok: !!found && found.amount === amount,
     },
     {
       label: "Taken by the desk",
