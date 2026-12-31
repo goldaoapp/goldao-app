@@ -101,6 +101,9 @@ function offer(over: Partial<OfferView>): OfferView {
     status: { __kind__: "Open", Open: null },
     askAmount: 3n * E8S,
     expiresAt: 0n,
+    filled: 0n,
+    minPart: 0n,
+    swapHeld: 0n,
     createdAt: 0n,
     side: "sellGoldao" as Side,
     sellAmount: 1000n * E8S,
@@ -109,6 +112,14 @@ function offer(over: Partial<OfferView>): OfferView {
 }
 
 describe("lockedInOffers", () => {
+  it("counts only what is left of an offer sold in parts", () => {
+    const r = lockedInOffers(
+      [offer({ sellAmount: 1000n * E8S, filled: 400n * E8S })],
+      ME,
+    );
+    expect(r.total.GOLDAO).toBe(600n * E8S);
+  });
+
   it("adds up what is in escrow for own offers only, not once the buyer has paid", () => {
     const other = Principal.fromText("aaaaa-aa");
     const r = lockedInOffers(
