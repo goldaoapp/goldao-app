@@ -18,6 +18,9 @@ let quote: bigint | null = 93_500n * 100_000_000n;
 let quoteLoading = false;
 let configError = false;
 let watched: StatusView | undefined;
+vi.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ principalId: "me" }),
+}));
 vi.mock("./useDefiTrade", () => ({ useAcceptOffer: () => accept }));
 vi.mock("./useDefi", () => ({
   useSwapQuotes: () => [quote],
