@@ -23,6 +23,17 @@ export function parseAmount(text: string): bigint | null {
   return value > 0n ? value : null;
 }
 
+/**
+ * An amount typed by the person, with a dot or a comma for decimals. A comma followed by exactly
+ * three digits is refused: it could be a thousands separator.
+ */
+export function parseTyped(text: string): bigint | null {
+  const t = text.trim();
+  const comma = /^(\d+),(\d+)$/.exec(t);
+  if (!comma) return parseAmount(t);
+  return comma[2].length === 3 ? null : parseAmount(`${comma[1]}.${comma[2]}`);
+}
+
 /** e8s -> exact decimal text without grouping, for input fields. "1250000000" -> "12.5". */
 export function fmtExact(e8s: bigint): string {
   const whole = e8s / E8S;
@@ -149,8 +160,10 @@ export function lockedInOffers(
     if (o.maker.toText() !== me) continue;
     if (!stillMakers(o.status)) continue;
     const asset: Asset = o.side === SELL_GOLDAO ? "GOLDAO" : "ICP";
-    total[asset] += o.sellAmount;
-    items.push({ id: o.id, asset, amount: o.sellAmount, status: o.status });
+    // What was already sold in parts is not in escrow anymore.
+    const amount = o.sellAmount > o.filled ? o.sellAmount - o.filled : 0n;
+    total[asset] += amount;
+    items.push({ id: o.id, asset, amount, status: o.status });
   }
   return { total, items };
 }
